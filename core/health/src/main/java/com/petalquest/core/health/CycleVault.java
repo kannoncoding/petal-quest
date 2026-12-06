@@ -48,10 +48,13 @@ public final class CycleVault {
     }
     public static final class Observation {
         public final String date, flow, consistency, painLocation, notes;
-        public final Integer pain;
+        public final Integer pain; public final boolean restored;
         public final List<String> symptoms;
         public Observation(String date,String flow,String consistency,Integer pain,String painLocation,List<String> symptoms,String notes) {
-            this.date=date; this.flow=flow; this.consistency=consistency; this.pain=pain;
+            this(date,flow,consistency,pain,painLocation,symptoms,notes,false);
+        }
+        public Observation(String date,String flow,String consistency,Integer pain,String painLocation,List<String> symptoms,String notes,boolean restored) {
+            this.restored=restored; this.date=date; this.flow=flow; this.consistency=consistency; this.pain=pain;
             this.painLocation=painLocation; this.notes=notes;
             this.symptoms=Collections.unmodifiableList(new ArrayList<>(symptoms == null ? Collections.emptyList() : symptoms));
         }
@@ -131,7 +134,7 @@ public final class CycleVault {
         byte[] plain=null,key=null; PBEKeySpec spec=null;
         try {
             synchronized(this) { require(token); }
-            if(passphrase==null||passphrase.length<12) throw new IllegalArgumentException("Use at least 12 characters for the backup password.");
+            if(passphrase==null||passphrase.length<12||passphrase.length>1024) throw new IllegalArgumentException("Use 12 to 1024 characters for the backup password.");
             byte[] salt=new byte[16]; new SecureRandom().nextBytes(salt);
             String kdf=Build.VERSION.SDK_INT>=26?"PBKDF2WithHmacSHA256":"PBKDF2WithHmacSHA1";
             int iterations=Build.VERSION.SDK_INT>=26?600000:1000000;
@@ -143,12 +146,83 @@ public final class CycleVault {
             c.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(key,"AES")); c.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
             synchronized(this) {
                 require(token);
+                if(state.periods.size()>2000||state.observations.size()>10000) throw new IOException("Backup entry limit exceeded");
                 plain=encode(state).toString().getBytes(StandardCharsets.UTF_8);
-                return new JSONObject().put("metadata",aad).put("iv",android.util.Base64.encodeToString(c.getIV(),android.util.Base64.NO_WRAP)).put("ciphertext",android.util.Base64.encodeToString(c.doFinal(plain),android.util.Base64.NO_WRAP)).toString();
+                String envelope=new JSONObject().put("metadata",aad).put("iv",android.util.Base64.encodeToString(c.getIV(),android.util.Base64.NO_WRAP)).put("ciphertext",android.util.Base64.encodeToString(c.doFinal(plain),android.util.Base64.NO_WRAP)).toString();
+                if(envelope.getBytes(StandardCharsets.UTF_8).length>4*1024*1024) throw new IOException("Backup byte limit exceeded");
+                return envelope;
             }
         } catch(IllegalArgumentException|IllegalStateException e) { throw e; }
         catch(Exception e) { throw new VaultException("The encrypted backup could not be created.",e); }
         finally { if(passphrase!=null) Arrays.fill(passphrase,'\0'); if(spec!=null) spec.clearPassword(); if(key!=null) Arrays.fill(key,(byte)0); if(plain!=null) Arrays.fill(plain,(byte)0); }
+    }
+    /** Read/decrypt only. Caller must obtain phone authentication and separately confirm merge. */
+    public Snapshot readBackup(long token,String envelope,char[] passphrase) throws VaultException {
+        byte[] key=null,plain=null; PBEKeySpec spec=null;
+        try {
+            synchronized(this) { require(token); }
+            if(envelope==null||envelope.length()>4*1024*1024||passphrase==null||passphrase.length<12||passphrase.length>1024) throw new IOException("Invalid backup bounds");
+            JSONObject root=new JSONObject(envelope);String aad=string(root,"metadata");
+            if(aad.length()>2048) throw new IOException("Invalid metadata");
+            JSONObject metadata=new JSONObject(aad);String kdf=string(metadata,"kdf");int iterations=integer(metadata,"iterations");
+            if(!"petalquest-cycle-backup".equals(string(metadata,"format"))||integer(metadata,"version")!=1) throw new IOException("Unsupported backup");
+            if(!(("PBKDF2WithHmacSHA256".equals(kdf)&&iterations==600000)||("PBKDF2WithHmacSHA1".equals(kdf)&&iterations==1000000))) throw new IOException("Unsupported derivation");
+            byte[] salt=android.util.Base64.decode(string(metadata,"salt"),android.util.Base64.NO_WRAP);
+            byte[] iv=android.util.Base64.decode(string(root,"iv"),android.util.Base64.NO_WRAP);
+            byte[] ciphertext=android.util.Base64.decode(string(root,"ciphertext"),android.util.Base64.NO_WRAP);
+            if(salt.length!=16||iv.length!=12||ciphertext.length<16) throw new IOException("Invalid envelope");
+            spec=new PBEKeySpec(passphrase,salt,iterations,256);key=SecretKeyFactory.getInstance(kdf).generateSecret(spec).getEncoded();
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,iv));cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            plain=cipher.doFinal(ciphertext);String decoded=new String(plain,StandardCharsets.UTF_8);
+            JSONObject bounded=new JSONObject(decoded);
+            if(bounded.getJSONArray("periods").length()>2000||bounded.getJSONArray("observations").length()>10000) throw new IOException("Backup too large");
+            Snapshot incoming=decode(decoded);
+            synchronized(this) { require(token); }
+            return incoming;
+        } catch(Exception e) { throw new VaultException("Backup could not be opened. Check the passphrase and supported backup file. No journal entries changed.",e); }
+        finally { if(passphrase!=null) Arrays.fill(passphrase,'\0');if(spec!=null) spec.clearPassword();if(key!=null) Arrays.fill(key,(byte)0);if(plain!=null) Arrays.fill(plain,(byte)0); }
+    }
+    public static final class MergePlan {
+        private final Snapshot baseline,incoming;
+        public final List<String> conflicts;
+        private MergePlan(Snapshot b,Snapshot i,List<String> c) {baseline=b;incoming=i;conflicts=Collections.unmodifiableList(c);}
+        public int periodCount(){return incoming.periods.size();}
+        public int observationCount(){return incoming.observations.size();}
+    }
+    private static boolean overlaps(Period a,Period b){return a.startDate.compareTo(b.endDate==null?today():b.endDate)<=0&&b.startDate.compareTo(a.endDate==null?today():a.endDate)<=0;}
+    private static boolean same(Period a,Period b){return a.id.equals(b.id)&&a.startDate.equals(b.startDate)&&Objects.equals(a.endDate,b.endDate);}
+    private static boolean same(Observation a,Observation b){return Objects.equals(a.flow,b.flow)&&Objects.equals(a.consistency,b.consistency)&&Objects.equals(a.pain,b.pain)&&Objects.equals(a.painLocation,b.painLocation)&&a.symptoms.equals(b.symptoms)&&Objects.equals(a.notes,b.notes);}
+    private static String details(Observation o){return o.date+" | "+Objects.toString(o.flow,"")+" | "+Objects.toString(o.consistency,"")+" | Pain "+Objects.toString(o.pain,"")+" | "+Objects.toString(o.painLocation,"")+" | "+o.symptoms+" | "+Objects.toString(o.notes,"");}
+    public synchronized MergePlan previewMerge(long token,Snapshot incoming){
+        require(token);validate(incoming);List<String> c=new ArrayList<>();
+        for(Period p:incoming.periods){List<Period> found=new ArrayList<>();for(Period x:state.periods)if(x.id.equals(p.id)||overlaps(x,p))found.add(x);if(!found.isEmpty()&&!(found.size()==1&&same(found.get(0),p)))c.add("period:"+p.id);}
+        for(Observation o:incoming.observations)for(Observation x:state.observations)if(x.date.equals(o.date)&&!same(x,o))c.add("entry:"+o.date);
+        return new MergePlan(state,incoming,c);
+    }
+    public synchronized List<String> describeConflict(long token,MergePlan plan,String key){
+        require(token);if(state!=plan.baseline)throw new IllegalStateException("Journal changed; reopen backup.");List<String> text=new ArrayList<>();
+        for(Period p:plan.incoming.periods)if(key.equals("period:"+p.id)){text.add("Backup period: "+p.startDate+" to "+Objects.toString(p.endDate,"ongoing"));for(Period x:state.periods)if(x.id.equals(p.id)||overlaps(x,p))text.add("Local period replaced if backup chosen: "+x.startDate+" to "+Objects.toString(x.endDate,"ongoing"));}
+        for(Observation o:state.observations)if(key.equals("entry:"+o.date))text.add("Local: "+details(o));
+        for(Observation o:plan.incoming.observations)if(key.equals("entry:"+o.date))text.add("Backup: "+details(o));return text;
+    }
+    public synchronized boolean mergeChoicesConsistent(long token,MergePlan plan,Map<String,Boolean> choices){
+        require(token);if(state!=plan.baseline)return false;
+        for(Period local:state.periods){boolean keep=false,replace=false;
+            for(Period incoming:plan.incoming.periods)if(local.id.equals(incoming.id)||overlaps(local,incoming)){
+                Boolean choice=choices.get("period:"+incoming.id);
+                if(Boolean.TRUE.equals(choice))replace=true;if(Boolean.FALSE.equals(choice))keep=true;
+            }
+            if(keep&&replace)return false;
+        }return true;
+    }
+    public synchronized void applyMerge(long token,MergePlan plan,Map<String,Boolean> choices)throws VaultException{
+        require(token);if(state!=plan.baseline)throw new IllegalStateException("Journal changed; reopen backup.");
+        if(!choices.keySet().equals(new HashSet<>(plan.conflicts))||choices.containsValue(null))throw new IllegalArgumentException("Resolve every conflict.");
+        if(!mergeChoicesConsistent(token,plan,choices))throw new IllegalArgumentException("Overlapping period choices disagree. Review all linked periods.");
+        List<Period> ps=new ArrayList<>(state.periods);List<Observation> os=new ArrayList<>(state.observations);
+        for(Period p:plan.incoming.periods){if(plan.conflicts.contains("period:"+p.id)&&!choices.get("period:"+p.id))continue;ps.removeIf(x->x.id.equals(p.id)||overlaps(x,p));ps.add(p);}
+        for(Observation o:plan.incoming.observations){boolean identical=false;for(Observation x:os)if(x.date.equals(o.date)&&same(x,o))identical=true;if(identical)continue;if(plan.conflicts.contains("entry:"+o.date)&&!choices.get("entry:"+o.date))continue;os.removeIf(x->x.date.equals(o.date));os.add(new Observation(o.date,o.flow,o.consistency,o.pain,o.painLocation,o.symptoms,o.notes,true));}
+        commit(new Snapshot(ps,os));
     }
     /** UI must obtain explicit destructive confirmation first. Does not touch any family data. */
     public synchronized void resetConfirmed() throws VaultException {
@@ -210,16 +284,20 @@ public final class CycleVault {
     private static JSONObject encode(Snapshot s) throws Exception {
         JSONArray ps=new JSONArray(),os=new JSONArray();
         for(Period p:s.periods) ps.put(new JSONObject().put("id",p.id).put("startDate",p.startDate).put("endDate",p.endDate==null?JSONObject.NULL:p.endDate));
-        for(Observation o:s.observations) os.put(new JSONObject().put("date",o.date).put("flow",nullable(o.flow)).put("consistency",nullable(o.consistency)).put("pain",o.pain==null?JSONObject.NULL:o.pain).put("painLocation",nullable(o.painLocation)).put("symptoms",new JSONArray(o.symptoms)).put("notes",nullable(o.notes)));
+        for(Observation o:s.observations) os.put(new JSONObject().put("date",o.date).put("flow",nullable(o.flow)).put("consistency",nullable(o.consistency)).put("pain",o.pain==null?JSONObject.NULL:o.pain).put("painLocation",nullable(o.painLocation)).put("symptoms",new JSONArray(o.symptoms)).put("notes",nullable(o.notes)).put("restored",o.restored));
         return new JSONObject().put("version",1).put("periods",ps).put("observations",os);
     }
     private static Object nullable(String s) { return s==null?JSONObject.NULL:s; }
-    private static String optional(JSONObject o,String k) throws Exception { return o.isNull(k)?null:o.getString(k); }
+    private static String string(JSONObject o,String k) throws Exception {Object v=o.get(k);if(!(v instanceof String))throw new IOException("Expected text field");return (String)v;}
+    private static String string(JSONArray o,int k) throws Exception {Object v=o.get(k);if(!(v instanceof String))throw new IOException("Expected text element");return (String)v;}
+    private static int integer(JSONObject o,String k) throws Exception {Object v=o.get(k);if(!(v instanceof Integer)&&!(v instanceof Long))throw new IOException("Expected integer field");long n=((Number)v).longValue();if(n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)throw new IOException("Integer out of bounds");return (int)n;}
+    private static boolean restored(JSONObject o) throws Exception {if(!o.has("restored"))return false;Object v=o.get("restored");if(!(v instanceof Boolean))throw new IOException("Expected provenance flag");return (Boolean)v;}
+    private static String optional(JSONObject o,String k) throws Exception {Object v=o.get(k);if(v==JSONObject.NULL)return null;return string(o,k);}
     private static Snapshot decode(String json) throws Exception {
-        JSONObject root=new JSONObject(json); if(root.getInt("version")!=1) throw new IOException("Unknown vault version");
+        JSONObject root=new JSONObject(json); if(integer(root,"version")!=1) throw new IOException("Unknown vault version");
         List<Period> ps=new ArrayList<>(); List<Observation> os=new ArrayList<>(); JSONArray pa=root.getJSONArray("periods"),oa=root.getJSONArray("observations");
-        for(int i=0;i<pa.length();i++) { JSONObject p=pa.getJSONObject(i); ps.add(new Period(p.getString("id"),p.getString("startDate"),optional(p,"endDate"))); }
-        for(int i=0;i<oa.length();i++) { JSONObject o=oa.getJSONObject(i); List<String> symptoms=new ArrayList<>(); JSONArray a=o.getJSONArray("symptoms"); for(int j=0;j<a.length();j++) symptoms.add(a.getString(j)); os.add(new Observation(o.getString("date"),optional(o,"flow"),optional(o,"consistency"),o.isNull("pain")?null:o.getInt("pain"),optional(o,"painLocation"),symptoms,optional(o,"notes"))); }
+        for(int i=0;i<pa.length();i++) { JSONObject p=pa.getJSONObject(i); ps.add(new Period(string(p,"id"),string(p,"startDate"),optional(p,"endDate"))); }
+        for(int i=0;i<oa.length();i++) { JSONObject o=oa.getJSONObject(i); List<String> symptoms=new ArrayList<>(); JSONArray a=o.getJSONArray("symptoms"); for(int j=0;j<a.length();j++) symptoms.add(string(a,j)); os.add(new Observation(string(o,"date"),optional(o,"flow"),optional(o,"consistency"),o.isNull("pain")?null:integer(o,"pain"),optional(o,"painLocation"),symptoms,optional(o,"notes"),restored(o))); }
         Snapshot s=new Snapshot(ps,os); validate(s); return s;
     }
 }

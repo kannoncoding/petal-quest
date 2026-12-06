@@ -30,12 +30,24 @@ import com.example.petalquest.ui.theme.PetalQuestTheme
 
 class MainActivity : ComponentActivity() {
     private val localData by lazy { com.petalquest.core.data.LocalData.getInstance(this) }
+    private var navigationIntentVersion by androidx.compose.runtime.mutableIntStateOf(0)
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        navigationIntentVersion++
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Registered before Compose so screen handlers take precedence away from Home.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { moveTaskToBack(true) }
+        })
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    try { com.example.petalquest.health.TeenHealthSync.getInstance(this@MainActivity).poll() } catch (_: Exception) { /* No enrollment or health logging on startup. */ }
+                    if (!(BuildConfig.DEBUG && intent?.getBooleanExtra("petal_design_preview", false) == true)) {
+                        try { com.example.petalquest.health.TeenHealthSync.getInstance(this@MainActivity).poll() } catch (_: Exception) { /* No enrollment or health logging on startup. */ }
+                    }
                     delay(30_000L)
                 }
             }
@@ -51,46 +63,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             PetalQuestTheme {
                 var showingBrand by rememberSaveable { mutableStateOf(true) }
-                LaunchedEffect(Unit) {
-                    delay(1200L)
-                    showingBrand = false
-                }
+                androidx.compose.runtime.key(navigationIntentVersion) {
                 LaunchedEffect(showingBrand) {
                     if (!showingBrand) this@MainActivity.enableEdgeToEdge()
                 }
                 if (showingBrand) {
-                    BrandLaunchScreen()
+                    BrandLaunchScreen(onComplete = { showingBrand = false })
+                } else if(BuildConfig.DEBUG && intent?.getBooleanExtra("petal_design_preview",false)==true) {
+                    androidx.compose.material3.Surface(Modifier.fillMaxSize(),color=androidx.compose.material3.MaterialTheme.colorScheme.background) { TeenDesignPreview() }
                 } else {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    var showFamily by remember { mutableStateOf(intent?.data?.scheme in setOf("petalquest", "petalquest-reminder")) }
-                    if (showFamily || !BuildConfig.DEBUG) {
-                        Column(modifier = Modifier.padding(innerPadding)) {
-                            OutlinedButton(onClick = { startActivity(android.content.Intent(this@MainActivity, com.example.petalquest.health.PrivateCycleActivity::class.java)) }) { Text("Private cycle log") }
-                            if (BuildConfig.DEBUG) OutlinedButton(onClick = { showFamily = false }) { Text("Back to development previews") }
-                            com.petalquest.core.ui.FamilyAccessScreen(false, com.petalquest.core.model.ServiceConfig(BuildConfig.SERVICE_URL, BuildConfig.SERVICE_PUBLIC_KEY, BuildConfig.BUILD_TYPE), localData,
-                                teenContent = { member, session, service, token ->
-                                    TeenPushSetup()
-                                    com.petalquest.core.reminders.Phase10ReminderPanel((application as PetalApplication).reminders,member)
-                                    TeenQuestScreen(member, session, service, token, localData)
-                                })
-                        }
-                    } else if (BuildConfig.DEBUG) {
+                    var showPreviews by remember { mutableStateOf(false) }
+                    if (!showPreviews || !BuildConfig.DEBUG) {
+                        com.petalquest.core.ui.FamilyAccessScreen(false, com.petalquest.core.model.ServiceConfig(BuildConfig.SERVICE_URL, BuildConfig.SERVICE_PUBLIC_KEY, BuildConfig.BUILD_TYPE), localData,
+                            modifier = Modifier.padding(innerPadding),
+                            teenContentWithAccount = { member, session, service, token, accountContent ->
+                                TeenQuestScreen(member, session, service, token, localData, accountContent = accountContent,
+                                    developerContent = {
+                                        if (BuildConfig.DEBUG) OutlinedButton(onClick = { showPreviews = true }) { Text("Developer previews") }
+                                    })
+                            })
+                    } else {
                         var showAssets by remember { mutableStateOf(false) }
                         if (showAssets) {
                             Phase5AssetPreview(lifecycle = this@MainActivity.lifecycle, onBack = { showAssets = false }, modifier = Modifier.padding(innerPadding))
                         } else {
                             Column(modifier = Modifier.padding(innerPadding)) {
+                                com.petalquest.core.ui.AppearanceSettings()
                                 OutlinedButton(onClick = { startActivity(android.content.Intent(this@MainActivity, com.example.petalquest.health.PrivateCycleActivity::class.java)) }) { Text("Private cycle log") }
-                                OutlinedButton(onClick = { showFamily = true }) { Text("Family service access") }
+                                OutlinedButton(onClick = { showPreviews = false }) { Text("Return to Petal Quest") }
                                 OutlinedButton(onClick = { showAssets = true }) { Text("Phase 5 asset visual review") }
                                 Phase2SetupScreen(modifier = Modifier.weight(1f))
                             }
                         }
-                    } else {
-                        Greeting(name = "Android", modifier = Modifier.padding(innerPadding))
                     }
                 }
                 }
+            }
             }
         }
     }

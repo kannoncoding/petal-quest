@@ -59,9 +59,8 @@ class CheckpointPolicyTest {
         assertEquals("Review your pending tasks", TeenCheckpointPolicy.pendingText(listOf("First", "Second")))
     }
 
-    @Test fun parentCheckpointTimesAndWednesdayOverridesMatchDecision() {
-        assertEquals(times("07:15", "16:00", "17:00", "20:00", "21:10"), ParentCheckpointPlan.slots.map { it.time })
-        assertEquals(times("07:15", "18:00", "19:00", "20:00", "21:10"), ParentCheckpointPlan.slots.map { it.wednesdayTime ?: it.time })
-        assertEquals(5, ParentCheckpointPlan.slots.map { it.key }.toSet().size)
+    @Test fun parentCheckpointsUseThreeDailyTimes() {
+        assertEquals(times("07:30", "17:00", "21:15"), ParentCheckpointPlan.slots.map { it.time })
+        assertEquals(3, ParentCheckpointPlan.slots.map { it.key }.toSet().size)
     }
 }

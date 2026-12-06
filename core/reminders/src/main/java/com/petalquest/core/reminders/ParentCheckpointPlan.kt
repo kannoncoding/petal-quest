@@ -5,23 +5,21 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Approved daily Parent times; authenticated snapshot resolution supplies recipients and suppression. */
-data class ParentCheckpointSlot(val key: String, val title: String, val time: LocalTime,
-    val wednesdayTime: LocalTime? = null)
+data class ParentCheckpointSlot(val key: String, val title: String, val time: LocalTime)
 
 data class ParentCheckpointPlan(
     val enabled: Boolean = false,
     val recipientUserIds: Set<String> = emptySet(),
     val weekdays: Set<DayOfWeek> = emptySet(),
     val suppressionPolicy: String? = null,
-    val wednesdayShiftThrough: LocalDate? = null
+    val scheduleVersion: Int = 2
 ) {
     companion object {
+        const val HOME_CHECKUP = "Check if Natalie has something pending to complete or to review"
         val slots = listOf(
-            ParentCheckpointSlot("morning", "Morning after high-school drop", LocalTime.of(7, 15)),
-            ParentCheckpointSlot("first_tasks", "First tasks completion", LocalTime.of(16, 0), LocalTime.of(18, 0)),
-            ParentCheckpointSlot("more_tasks", "More tasks completion plus attitude", LocalTime.of(17, 0), LocalTime.of(19, 0)),
-            ParentCheckpointSlot("all_tasks", "All tasks completion", LocalTime.of(20, 0)),
-            ParentCheckpointSlot("finalize", "Finalize day review", LocalTime.of(21, 10))
+            ParentCheckpointSlot("morning", "Morning check-in", LocalTime.of(7, 30)),
+            ParentCheckpointSlot("afternoon", HOME_CHECKUP, LocalTime.of(17, 0)),
+            ParentCheckpointSlot("finalize", "Review and finalize the day", LocalTime.of(21, 15))
         )
     }
 }

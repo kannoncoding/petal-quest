@@ -1,0 +1,185 @@
+package com.petalquest.parent
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.petalquest.core.data.LocalData
+import com.petalquest.core.data.Session
+import com.petalquest.core.model.Membership
+import com.petalquest.core.network.FamilyService
+import com.petalquest.core.ui.*
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun JSONObject.rewardRows(key:String):List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+private fun JSONObject.rewardText(key:String,fallback:String="—") = optString(key).takeUnless { it.isBlank() || it=="null" } ?: fallback
+private fun JSONObject.privilegeLabel()=timedPrivilegeLabel(rewardText("key"),rewardText("title"),optInt("repeatable_minutes"))
+
+/** Rewards has its own read lifecycle: an unavailable rewards RPC cannot invalidate the dashboard. */
+@Composable
+internal fun ParentRewardsScreen(member:Membership,session:Session,teen:String,service:FamilyService,localData:LocalData,
+ token:suspend ()->String,refreshToken:Int,enabled:Boolean,dashboard:JSONObject,onFreeze:(CoinFreeze?)->Unit={},propose:(String,String,JSONObject)->Unit) {
+ var state by remember(session.generation,member.familyId,teen) { mutableStateOf<JSONObject?>(null) }
+ var loading by remember(session.generation,member.familyId,teen) { mutableStateOf(false) }
+ var error by remember(session.generation,member.familyId,teen) { mutableStateOf<String?>(null) }
+ var retry by remember(session.generation,member.familyId,teen) { mutableIntStateOf(0) }
+ LaunchedEffect(session.generation,member.familyId,teen,refreshToken,retry) {
+  if(teen.isBlank()) return@LaunchedEffect
+  loading=true;error=null
+  try {
+   val result=service.rpc("get_parent_rewards",token(),JSONObject().put("p_family_id",member.familyId).put("p_teen_id",teen))
+   check(result.optString("family_id")==member.familyId && result.optString("teen_id")==teen)
+   val bound=localData.sessionStore().read()
+   check(bound!=null && bound.generation==session.generation && bound.userId==session.userId && bound.endpointId==session.endpointId)
+   state=result
+  } catch(cancel:CancellationException) { throw cancel } catch(_:Exception) { error="Rewards could not be refreshed. Try again when connected." } finally { loading=false }
+ }
+ LaunchedEffect(state,loading,error) { onFreeze(if(!loading && error==null) coinFreeze(state?.optJSONObject("coin_freeze")) else null) }
+ key(session.generation) { ParentRewardsContent(state,dashboard,loading,error,enabled,{retry++},member.familyId,teen,propose) }
+}
+
+@Composable
+internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading:Boolean,error:String?,enabled:Boolean,onRetry:()->Unit,
+ familyId:String,teen:String,propose:(String,String,JSONObject)->Unit) {
+ var popup by remember(state,familyId,teen) { mutableStateOf<JSONObject?>(null) }
+ var reason by remember(popup,familyId,teen) { mutableStateOf("") }
+ var info by remember(familyId,teen) { mutableStateOf(false) }
+ var restore by remember(state,familyId,teen) { mutableStateOf<String?>(null) }
+ var losses by remember(state,familyId,teen) { mutableStateOf<Set<String>>(emptySet()) }
+ val current=state
+ val privileges=current?.rewardRows("privileges").orEmpty().filterNot { currentPrivilegeTitle(it.rewardText("key"),it.rewardText("title"))=="Skin Care" }
+ val freeze=if(error==null && !loading && enabled) coinFreeze(current?.optJSONObject("coin_freeze")) else null
+ val day=current?.optJSONObject("day")
+ fun privilegeTitle(key:String)=if(key=="skin-care") "Skin Care" else privileges.firstOrNull { it.rewardText("key")==key }?.privilegeLabel() ?: key
+ fun grantTitle(key:String,minutes:Int)=timedPrivilegeLabel(key,privileges.firstOrNull { it.rewardText("key")==key }?.rewardText("title") ?: key,minutes)
+ val canAct=enabled && !loading && error==null && current!=null
+ Text("Current privileges",style=MaterialTheme.typography.titleLarge)
+ Text("Tap to recover or lose a privilege.",style=MaterialTheme.typography.bodySmall)
+ if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+ error?.let { Text(it,color=MaterialTheme.colorScheme.error);OutlinedButton(onClick=onRetry,modifier=Modifier.fillMaxWidth()) { Text("Retry rewards") } }
+ BoxWithConstraints(Modifier.fillMaxWidth()) {
+  val columns=if(LocalDensity.current.fontScale>=1.5f) 1 else if(maxWidth>=400.dp) 3 else 2
+  Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+   privileges.chunked(columns).forEach { row ->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+     row.forEach { privilege ->
+      Card(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=if(privilege.optBoolean("active",false)) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+       Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text(privilege.privilegeLabel(),style=MaterialTheme.typography.titleSmall)
+        Text(if(privilege.optBoolean("active",false)) "Active" else "Inactive",style=MaterialTheme.typography.labelMedium)
+       }
+      }
+     }
+     repeat(columns-row.size) { Spacer(Modifier.weight(1f)) }
+    }
+   }
+  }
+ }
+ if(current!=null) Card(Modifier.fillMaxWidth().clickable { popup=JSONObject().put("key","skin-care").put("title","Skin Care").put("active",current.optBoolean("skincare_active",false)) }) { Column(Modifier.padding(16.dp)) { Text("Skin Care",style=MaterialTheme.typography.titleMedium); Text(if(current.optBoolean("skincare_active",false)) "Active" else "Inactive");Text("Unlocks cumulatively at 91 points or above. Counts as a privilege when losing privileges.",style=MaterialTheme.typography.bodySmall) } }
+ Card(Modifier.fillMaxWidth().clickable { info=true }) { Column(Modifier.padding(16.dp)) { Text("Privileges info",style=MaterialTheme.typography.titleMedium);Text("View points table",style=MaterialTheme.typography.bodySmall) } }
+ if(day!=null && current!=null) PetalSectionCard(title="Yesterday's recommendation") {
+  Text(day.rewardText("local_date"),style=MaterialTheme.typography.titleSmall)
+  Text("Yesterday's Total Points: ${day.rewardText("protected_score")} / 100",style=MaterialTheme.typography.headlineSmall)
+  Text("Actual points: ${day.rewardText("actual_score")} · XP: ${day.rewardText("earned_xp")}")
+  if(day.optBoolean("double_xp")) Text("Double XP day")
+  val application=day.rewardText("application_state")
+  val lossMin=day.optInt("loss_min");val lossMax=day.optInt("loss_max")
+  val restoreAllowed=day.optInt("restore_allowance")>0;val loseAll=day.optInt("protected_score",100)<60
+  when(application) {
+   "pending" -> Text("Finalize yesterday's result before confirming rewards.")
+   "applied" -> {
+    val saved=day.optJSONObject("application")
+    val lost=saved?.optJSONArray("loss_keys")?.length() ?: 0
+    val recovered=if(saved?.rewardText("restore_key","").isNullOrBlank()) 0 else 1
+    val granted=saved?.optInt("grant_minutes") ?: 0
+    Text(when {
+     granted>0 && saved!=null -> "Granted: ${grantTitle(saved.rewardText("restore_key"),granted)}"
+     lost>0 -> "$lost privileges lost"
+     recovered>0 -> "1 privilege recovered"
+     else -> "Current privileges kept"
+    })
+    Text("Confirmed by a parent",style=MaterialTheme.typography.bodySmall)
+   }
+   "needs_review" -> Text("The published result changed after confirmation. Review its saved history before making another decision.")
+   "available" -> {
+    val candidates=privileges.filter { !it.optBoolean("active",false) || it.optInt("repeatable_minutes")>0 }
+    Text(when { loseAll -> "Lose all ${lossMax} active privileges, including skin care when active.";lossMax>0 -> "Choose $lossMin${if(lossMax!=lossMin) "–$lossMax" else ""} active privilege(s) to lose.";restoreAllowed -> "Choose one privilege to restore or one timed session to grant.";else -> "Keep current privileges." })
+    if(restoreAllowed) candidates.forEach { item ->
+     Row(Modifier.fillMaxWidth()) { RadioButton(selected=restore==item.rewardText("key"),onClick={restore=item.rewardText("key")},enabled=canAct);Text(item.privilegeLabel(),Modifier.padding(top=12.dp)) }
+    }
+    if(lossMax>0 && !loseAll) {
+     val lossCandidates=privileges.filter { it.optBoolean("active",false) } + if(current.optBoolean("skincare_active",false)) listOf(JSONObject().put("key","skin-care").put("title","Skin Care")) else emptyList()
+     lossCandidates.forEach { item -> val key=item.rewardText("key");Row(Modifier.fillMaxWidth()) { Checkbox(checked=key in losses,onCheckedChange={ checked -> losses=if(checked) losses+key else losses-key },enabled=canAct);Text(item.privilegeLabel(),Modifier.padding(top=12.dp)) } }
+    }
+    if(day.optBoolean("skincare_eligible")) Text("Skin Care qualifies and will be activated with this confirmation.")
+    if(day.optInt("cash_colones")>0) Text("Cash reward: ₡${day.optInt("cash_colones")}. Recorded as eligible; this does not transfer money.")
+    val activeKeys=privileges.filter { it.optBoolean("active",false) }.map { it.rewardText("key") } + if(current.optBoolean("skincare_active",false)) listOf("skin-care") else emptyList()
+    val chosenLosses=if(loseAll) activeKeys else losses.toList()
+    val restoreReady=!restoreAllowed || candidates.any { it.rewardText("key")==restore }
+    val lossReady=lossMax==0 || loseAll || chosenLosses.size in minOf(lossMin,activeKeys.size)..minOf(lossMax,activeKeys.size)
+    Button(enabled=canAct && restoreReady && lossReady,onClick={
+     val selected=candidates.firstOrNull { it.rewardText("key")==restore }
+     val choice=when {
+      selected==null -> "no privilege earned"
+      selected.optInt("repeatable_minutes")>0 -> "grant ${selected.privilegeLabel()}"
+      else -> "restore ${selected.privilegeLabel()}"
+     }
+     propose("Confirm rewards for ${day.rewardText("local_date")}: ${day.rewardText("protected_score")} points · $choice · lose ${chosenLosses.joinToString { privilegeTitle(it) }.ifBlank { "none" }} · skin care ${if(day.optBoolean("skincare_eligible")) "qualifies" else "unchanged"} · cash ₡${day.optInt("cash_colones")}","apply_parent_daily_rewards",JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_source_date",day.getString("local_date")).put("p_expected_version",current.getInt("state_version")).put("p_expected_revision",day.getInt("revision")).put("p_restore_key",restore ?: JSONObject.NULL).put("p_loss_keys",JSONArray(chosenLosses)))
+    },modifier=Modifier.fillMaxWidth()) { Text("Confirm yesterday's rewards",maxLines=2) }
+   }
+   else -> Text("No confirmed recommendation is available.")
+  }
+ }
+ val coins=dashboard.optJSONObject("balance")?.optLong("available_coins") ?: 0L
+ FrozenCoinsOverlay(freeze) { _ -> PetalSectionCard(title="Wallet") { Text("$coins available coins",style=MaterialTheme.typography.headlineSmall);Text("Earned XP: ${dashboard.optJSONObject("balance")?.rewardText("earned_xp","0") ?: "0"}");Text("Requests cost nothing. Parent approval charges the saved price once.",style=MaterialTheme.typography.bodySmall) }
+ }
+ Text("Coin rewards",style=MaterialTheme.typography.titleMedium)
+ dashboard.rewardRows("reward_catalogue").filter { it.optBoolean("enabled",true) }.forEach { reward ->
+  val price=reward.optLong("coinCost",reward.optLong("coin_cost",0L));val available=reward.rewardText("sourceStatus","Available")=="Available" && price>0;val affordable=available && coins>=price
+  FrozenCoinsOverlay(freeze) { _ -> Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(16.dp)) { Text(reward.rewardText("title"),style=MaterialTheme.typography.titleMedium);Text("${if(price>0) "$price coins" else "Price unavailable"} · ${if(!available) "Unavailable" else if(affordable) "Affordable" else "Save more coins"}") } }
+ }
+ }
+ if(current!=null) {
+  Text("Reward history",style=MaterialTheme.typography.titleMedium)
+  if(current.rewardRows("history").isEmpty()) Text("No rewards recorded yet.",style=MaterialTheme.typography.bodySmall)
+  current.rewardRows("history").take(14).forEach { row ->
+   val before=row.optJSONObject("before_state");val after=row.optJSONObject("after_state")
+   fun activeKeys(value:JSONObject?):Set<String> { val values=value?.optJSONArray("active_keys") ?: JSONArray();return (0 until values.length()).map { values.optString(it) }.toSet() + if(value?.optBoolean("skincare_active")==true) setOf("skin-care") else emptySet() }
+   val grantKey=row.rewardText("grant_key","")
+   val gained=activeKeys(after)-activeKeys(before)-grantKey;val lost=activeKeys(before)-activeKeys(after)
+   PetalSectionCard {
+    Text(row.rewardText("local_date",row.rewardText("created_at").take(10)),style=MaterialTheme.typography.titleSmall)
+    if(grantKey.isNotEmpty()) Text("Granted: ${grantTitle(grantKey,row.optInt("grant_minutes"))}")
+    if(gained.isNotEmpty()) Text("Recovered: ${gained.joinToString { privilegeTitle(it) }}")
+    if(lost.isNotEmpty()) Text("Lost: ${lost.joinToString { privilegeTitle(it) }}")
+    if(grantKey.isEmpty() && gained.isEmpty() && lost.isEmpty()) Text("Current privileges kept")
+    Text(row.rewardText("reason","Confirmed daily recommendation"),style=MaterialTheme.typography.bodySmall)
+   }
+  }
+  val cash=current.rewardRows("applications").filter { it.optInt("cash_colones")>0 }
+  if(cash.isNotEmpty()) PetalSectionCard(title="Confirmed cash rewards") { cash.take(14).forEach { row -> Text("${row.rewardText("local_date")} · ₡${row.optInt("cash_colones")}") };Text("Recorded rewards; no money is transferred by the app.",style=MaterialTheme.typography.bodySmall) }
+ }
+ popup?.let { item ->
+  val active=item.optBoolean("active",false)
+  AlertDialog(onDismissRequest={popup=null},title={Text(item.privilegeLabel())},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+   Text(if(active) "Active privilege" else "Inactive privilege")
+   Text("Parent adjustment",style=MaterialTheme.typography.titleSmall)
+   OutlinedTextField(reason,{reason=it.take(1000)},label={Text("Reason (required)")},enabled=canAct,modifier=Modifier.fillMaxWidth())
+   Text(if(item.optInt("repeatable_minutes")>0) "Grant a timed session when confirming yesterday's recommendation." else "Yesterday's recommendation is confirmed separately.",style=MaterialTheme.typography.bodySmall)
+  }},confirmButton={TextButton(enabled=canAct && reason.isNotBlank(),onClick={
+   propose("${if(active) "Lose" else "Recover"} ${item.rewardText("title")} · ${reason.trim()}","set_parent_privilege",JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_privilege_key",item.getString("key")).put("p_active",!active).put("p_expected_version",current!!.getInt("state_version")).put("p_reason",reason.trim()));popup=null
+  }) { Text(if(active) "Lose privilege" else "Recover privilege") }},dismissButton={TextButton(onClick={popup=null}) { Text("Cancel") }})
+ }
+ if(info) AlertDialog(onDismissRequest={info=false},title={Text("Privileges info")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  listOf("100" to "₡2,500 + skin care + one privilege","96–99" to "₡500 per point above 95 + skin care + one privilege","91–95" to "Skin Care + one privilege","90" to "One privilege","85–89" to "Keep current privileges","75–84" to "Lose one privilege","60–74" to "Lose two or three privileges","0–59" to "Lose all privileges, including skin care").forEach { (score,outcome) -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) { Text(score,Modifier.width(56.dp),style=MaterialTheme.typography.labelLarge);Text(outcome,Modifier.weight(1f)) } }
+  Text("A passing day earns one choice. Restore an inactive privilege or grant one timed session, even when that privilege is already active.")
+  Text("Use Yesterday's Total Points, including virtual points. Outcomes are cumulative. Double XP requires 100 actual points with no prior virtual conversion. The service records earned XP; confirming rewards does not award it again.")
+ }},confirmButton={TextButton(onClick={info=false}) { Text("Close") }})
+}

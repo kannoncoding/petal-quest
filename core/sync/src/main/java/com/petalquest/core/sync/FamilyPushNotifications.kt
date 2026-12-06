@@ -12,25 +12,41 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Push carries a navigation hint; current server membership is checked before display. */
 object FamilyPushNotifications {
+ /** Serializes the final display with logout invalidation and notification cancellation. */
+ fun withCurrentDeliveryLock(expectedGeneration:String,block:()->Unit) = synchronized(this) {
+  val runtime=FamilySync.get() ?: return@synchronized
+  if(runtime.deliveryBlocked() || runtime.currentSession()?.generation!=expectedGeneration) return@synchronized
+  block()
+ }
  internal fun clear(context:Context, invalidate:()->Unit) = synchronized(this) {
   invalidate()
   context.getSystemService(NotificationManager::class.java).cancelAll()
   context.getSharedPreferences("family-push-receipts",Context.MODE_PRIVATE).edit().clear().commit()
  }
- suspend fun receive(context: Context, data: Map<String,String>) = withContext(Dispatchers.IO) {
-  try {
+ suspend fun receive(context: Context, data: Map<String,String>, expectedGeneration:String) = withContext(Dispatchers.IO) {
+
    val runtime=FamilySync.get() ?: return@withContext
    if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) return@withContext
+   if(runtime.currentSession()?.generation!=expectedGeneration) return@withContext
    val (session,member)=runtime.authorize()
+   if(session.generation!=expectedGeneration) return@withContext
    val hint=FamilyNotificationGate.parse(data,session,member) ?: return@withContext
    if(!runtime.current(session)) return@withContext
-   runtime.hint()
    val key=session.generation+":"+hint.eventId
    val receipts=context.getSharedPreferences("family-push-receipts",Context.MODE_PRIVATE)
+   if(receipts.contains(key)) return@withContext
+   if(member.role=="parent") {
+    val authorization=runtime.service.rpc(
+     "authorize_parent_family_notice_display",session.token,JSONObject().put("p_event_id",hint.eventId)
+    )
+    if(!authorization.getBoolean("authorized")) return@withContext
+   }
    synchronized(this@FamilyPushNotifications) {
+    if(FamilyNotificationGate.parse(data,session,member)==null) return@synchronized
     if(receipts.contains(key) || !runtime.current(session) || runtime.currentMembership()!=member || runtime.deliveryBlocked()) return@synchronized
     val manager=context.getSystemService(NotificationManager::class.java)
     // A burst updates one current family notice; every event still has its own receipt.
@@ -41,15 +57,21 @@ object FamilyPushNotifications {
     intent.data=Uri.parse("petalquest://family/"+hint.eventId)
     intent.putExtra("family_id",hint.familyId).putExtra("family_teen",hint.teenId).putExtra("family_destination",hint.destination).putExtra("family_date",hint.localDate).putExtra("family_session",session.generation)
     val open=PendingIntent.getActivity(context,0,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val notice=NotificationCompat.Builder(context,"family_updates").setSmallIcon(android.R.drawable.ic_dialog_info)
+    val now=System.currentTimeMillis()
+    val alertKey="last-audible:$notificationTag"
+    val lastAudible=if(receipts.contains(alertKey)) receipts.getLong(alertKey,0) else null
+    val alertAllowed=FamilyPushAlertPolicy.shouldAlert(now,lastAudible)
+    val notice=NotificationCompat.Builder(context,"family_updates").setSmallIcon(com.petalquest.core.sync.R.drawable.ic_notification_lotus)
      .setContentTitle(if(member.role=="parent") "Petal Quest Parent" else "Petal Quest").setContentText("Open Petal Quest to see a family update.")
-     .setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
+     .setOnlyAlertOnce(!alertAllowed).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
     manager.notify(notificationTag,2,notice)
     val edit=receipts.edit()
-    val now=System.currentTimeMillis()
     receipts.all.forEach { (k,v)-> if(v is Long && now-v>7L*24*60*60*1000) edit.remove(k) }
+    if(alertAllowed) edit.putLong(alertKey,now)
     edit.putLong(key,now).apply()
+    // A recovered duplicate is a no-op; only a newly displayed event invalidates screens.
+    runtime.hint()
    }
-  } catch (_: Exception) { /* Refresh on resume recovers unavailable or missed push hints. */ }
+
  }
 }

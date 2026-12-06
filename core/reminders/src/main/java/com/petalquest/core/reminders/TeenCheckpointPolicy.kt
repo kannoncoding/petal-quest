@@ -25,4 +25,9 @@ object TeenCheckpointPolicy {
   1 -> titles.single()
   else -> "Review your pending tasks"
  }
+ fun homePendingText(titles: List<String>): String? = when(titles.size) {
+  0 -> null
+  1 -> "Remember to complete ${titles.single()}"
+  else -> "Remember to complete your pending quests"
+ }
 }

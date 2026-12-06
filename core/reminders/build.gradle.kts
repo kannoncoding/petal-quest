@@ -11,6 +11,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    implementation(project(":core:ui"))
     api(project(":core:sync"))
     api(project(":core:data"))
     api(project(":core:model"))

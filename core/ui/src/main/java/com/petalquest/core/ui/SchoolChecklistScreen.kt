@@ -14,22 +14,27 @@ import com.petalquest.core.network.FamilyServiceRejected
 import com.petalquest.core.sync.FamilySync
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.*
 import java.util.UUID
 
-/** Non-scoring school checklist. Parent approvals apply to Teen edits/removal, never completion. */
+/** Non-scoring school checklist. Completion and Teen edits/removal have separate Parent reviews. */
 @Composable
-fun SchoolChecklistScreen(member:Membership,teenId:String,session:Session,service:FamilyService,token:suspend()->String) {
+fun SchoolChecklistScreen(member:Membership,teenId:String,session:Session,service:FamilyService,token:suspend()->String,compactTeen:Boolean=false,externalRefreshToken:Int=0,initialCreate:Boolean=false) {
  val context=LocalContext.current
  val prefs=remember(session.generation) { context.getSharedPreferences("school-actions-${session.generation}",Context.MODE_PRIVATE) }
  val scope=rememberCoroutineScope()
+ val actionLock=remember { Mutex() }
+ var refreshing by remember { mutableStateOf(false) }
+ var refreshPending by remember { mutableStateOf(false) }
  var data by remember(teenId) { mutableStateOf<JSONObject?>(null) }
  var busy by remember { mutableStateOf(false) }
  var stale by remember { mutableStateOf(true) }
  var message by remember { mutableStateOf("") }
  var editing by remember { mutableStateOf<JSONObject?>(null) }
  var title by remember { mutableStateOf("") }
- var showEditor by remember { mutableStateOf(false) }
+ var showEditor by remember { mutableStateOf(initialCreate) }
  var pending by remember { mutableStateOf<String?>(prefs.getString("pending",null)) }
  fun rows(key:String):List<JSONObject> = data?.optJSONArray(key)?.let { a->(0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
  suspend fun load() {
@@ -38,8 +43,8 @@ fun SchoolChecklistScreen(member:Membership,teenId:String,session:Session,servic
   data=result;stale=false;pending=prefs.getString("pending",null)
   FamilySync.get()?.acceptSchoolSnapshot(member,result)
  }
- fun run(block:suspend()->Unit) { if(busy) return;busy=true;scope.launch {
-  try { block();message="" } catch(e:CancellationException) { throw e } catch(e:Exception) { stale=true;message=e.message ?: "Could not confirm. Refresh or retry when online." } finally { busy=false;FamilySync.get()?.kick() }
+ fun run(syncAfter:Boolean=false,refreshOnly:Boolean=false,block:suspend()->Unit) { if(busy || refreshOnly && refreshing) return;if(refreshOnly)refreshing=true else busy=true;scope.launch {
+  try { actionLock.withLock { block();message="" } } catch(e:CancellationException) { throw e } catch(e:Exception) { stale=true;message=e.message ?: "Could not confirm. Refresh or retry when online." } finally { if(refreshOnly)refreshing=false else busy=false;if(syncAfter)FamilySync.get()?.kick() }
  } }
  suspend fun send(args:JSONObject) {
   val saved=args.toString()
@@ -60,48 +65,55 @@ fun SchoolChecklistScreen(member:Membership,teenId:String,session:Session,servic
   .put("p_family_id",member.familyId).put("p_teen_id",teenId).put("p_item_id",item?.getString("id") ?: UUID.randomUUID().toString())
   .put("p_action",action).put("p_title",text ?: JSONObject.NULL).put("p_expected_version",item?.getInt("version") ?: JSONObject.NULL)
   .put("p_request_id",UUID.randomUUID().toString()).put("p_change_id",change?.getString("id") ?: JSONObject.NULL)
- LaunchedEffect(teenId) { if(teenId.isNotBlank()) run { load() } }
- LaunchedEffect(session.generation,teenId) { FamilySync.get()?.refreshes?.collect { if(!busy && teenId.isNotBlank()) run { load() } } }
+ LaunchedEffect(teenId,externalRefreshToken) { if(teenId.isNotBlank()) refreshPending=true }
+ LaunchedEffect(session.generation,teenId) { FamilySync.get()?.refreshes?.collect { if(teenId.isNotBlank()) refreshPending=true } }
+ LaunchedEffect(refreshPending,busy,refreshing) {
+  if(refreshPending && !busy && !refreshing && teenId.isNotBlank()) { refreshPending=false;run(refreshOnly=true) {load()} }
+ }
  Text("At school",style=MaterialTheme.typography.headlineSmall)
- Text("Talk to a teacher, deliver a permission slip or follow up on an activity. This checklist has no XP.")
- Text("Weekdays · 06:55, 08:21, 09:46, 11:26, 12:11 and 13:31 · through November 27")
+ Text("Talk to a teacher, deliver a permission slip or follow up on an activity. This checklist has no XP.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+ var scheduleOpen by remember { mutableStateOf(false) }
+ TextButton(onClick={scheduleOpen = !scheduleOpen}) { Text(if(scheduleOpen) "Hide school reminder times" else "School reminder times") }
+ if(scheduleOpen) PetalSectionCard("On school days") { Text("06:55 · 08:21 · 09:46 · 11:26 · 12:11 · 13:31\nThrough November 27",style=MaterialTheme.typography.bodySmall) }
  if(teenId.isBlank()) { Text("Select a Teen to view school items.");return }
- if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
- if(stale) Text("Refresh to check the current school checklist.")
+ Box(Modifier.fillMaxWidth().height(4.dp)) { if(busy || refreshing) LinearProgressIndicator(Modifier.fillMaxWidth()) }
+ if(stale) PetalStatusBadge("Refresh to check current items",PetalStatusTone.Pending)
  if(message.isNotBlank()) Text(message)
- TextButton(enabled=!busy,onClick={run { load() }}) { Text("Refresh school items") }
+ if(!compactTeen) TextButton(enabled=!busy && !refreshing,onClick={run(refreshOnly=true) { load() }}) { Text("Refresh school items") }
  if(pending!=null) {
   Text("A saved school request needs confirmation. It will retry when connected.")
-  TextButton(enabled=!busy,onClick={run { send(JSONObject(pending!!)) }}) { Text("Retry saved request") }
+  TextButton(enabled=!busy,onClick={run(syncAfter=true) { send(JSONObject(pending!!)) }}) { Text("Retry saved request") }
   if(prefs.getBoolean("blocked",false)) TextButton(enabled=!busy,onClick={prefs.edit().remove("pending").remove("blocked").apply();pending=null}) { Text("Dismiss rejected request") }
  }
  val enabled=!busy && !stale && pending==null && data?.optBoolean("school_active")==true
  val canReview=!busy && !stale && pending==null
  if(data?.optBoolean("school_active")==false) Text("School reminders ended November 27. Recorded items remain available.")
- Button(enabled=enabled,onClick={editing=null;title="";showEditor=true}) { Text("Add school item") }
+ Button(enabled=enabled,onClick={editing=null;title="";showEditor=true}) { Text(if(compactTeen) "Add High School Reminder" else "Add school item") }
  val items=rows("items").filter { !it.optBoolean("removed") }
- if(items.none { !it.optBoolean("completed") }) Text("No pending school items.")
+ if(items.none { !it.optBoolean("completed") }) PetalSectionCard("All caught up") { Text("No pending school items. Your next step has room to breathe.",style=MaterialTheme.typography.bodyMedium) }
  items.sortedBy { it.optBoolean("completed") }.forEach { item ->
   val changes=rows("changes").filter { it.optString("item_id")==item.getString("id") && it.optString("status")=="pending" }
-  Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+  PetalSectionCard {
    Text(item.getString("title"),style=MaterialTheme.typography.titleMedium)
-   Text(if(item.optBoolean("completed")) "Completed" else "Pending · reminders continue at the next school break")
-   if(!item.optBoolean("completed")) Button(enabled=enabled,onClick={run { send(args(item,"complete")) }}) { Text("Mark completed") }
-   Row {
+   val reviewStatus=item.optString("review_status","")
+   val statusLabel=when(reviewStatus) { "submitted"->"Awaiting Parent review";"approved"->"Approved";"returned"->"Returned · next school break";"excused"->"Excused";"rejected"->"Rejected";else->if(item.optBoolean("completed")) "Completed" else "Pending · next school break" }
+   PetalStatusBadge(statusLabel,if(reviewStatus=="excused") PetalStatusTone.Success else if(reviewStatus.isNotBlank()) petalStatusTone(reviewStatus) else if(item.optBoolean("completed")) PetalStatusTone.Success else PetalStatusTone.Pending)
+   if(member.role=="teen" && !item.optBoolean("completed")) Button(enabled=enabled,onClick={run(syncAfter=true) { send(args(item,"complete")) }}) { Text("Submit completed reminder") }
+   Column {
     TextButton(enabled=enabled && changes.isEmpty(),onClick={editing=item;title=item.getString("title");showEditor=true}) { Text(if(member.role=="parent") "Edit" else "Request edit") }
-    TextButton(enabled=enabled && changes.isEmpty(),onClick={run { send(args(item,"remove")) }}) { Text(if(member.role=="parent") "Remove" else "Request removal") }
+    TextButton(enabled=enabled && changes.isEmpty(),onClick={run(syncAfter=true) { send(args(item,"remove")) }}) { Text(if(member.role=="parent") "Remove" else "Request removal") }
    }
    changes.forEach { change ->
     Text(if(change.optString("action")=="remove") "Removal awaiting Parent approval" else "Edit awaiting Parent approval: ${change.optString("proposed_title")}")
-    if(member.role=="parent") Row {
-     TextButton(enabled=canReview,onClick={run { send(args(item,"approve",change=change)) }}) { Text("Approve change") }
-     TextButton(enabled=canReview,onClick={run { send(args(item,"reject",change=change)) }}) { Text("Keep original") }
+    if(member.role=="parent") Column {
+     TextButton(enabled=canReview,onClick={run(syncAfter=true) { send(args(item,"approve",change=change)) }}) { Text("Approve change") }
+     TextButton(enabled=canReview,onClick={run(syncAfter=true) { send(args(item,"reject",change=change)) }}) { Text("Keep original") }
     }
    }
-  } }
+  }
  }
  if(showEditor) AlertDialog(onDismissRequest={if(!busy) showEditor=false},title={Text(if(editing==null) "New school item" else "Edit school item")},text={Column {
   OutlinedTextField(title,{title=it.take(200)},label={Text("What needs to be done?")})
   if(editing!=null && member.role=="teen") Text("The original stays in place until a Parent approves this change.")
- }},confirmButton={TextButton(enabled=enabled && title.isNotBlank(),onClick={val operation=args(editing,if(editing==null) "create" else "edit",title.trim());showEditor=false;run { send(operation) }}) { Text(if(editing!=null && member.role=="teen") "Request change" else "Save") }},dismissButton={TextButton(onClick={showEditor=false}) { Text("Cancel") }})
+ }},confirmButton={TextButton(enabled=enabled && title.isNotBlank(),onClick={val operation=args(editing,if(editing==null) "create" else "edit",title.trim());showEditor=false;run(syncAfter=true) { send(operation) }}) { Text(if(editing!=null && member.role=="teen") "Request change" else "Save") }},dismissButton={TextButton(onClick={showEditor=false}) { Text("Cancel") }})
 }

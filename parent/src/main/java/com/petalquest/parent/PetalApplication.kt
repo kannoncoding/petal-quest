@@ -12,5 +12,8 @@ class PetalApplication : Application() {
   val local=LocalData.getInstance(this)
   val sync=FamilySync.install(this, parentConfig(), local, "parent")
   reminders=com.petalquest.core.reminders.FamilyReminderBridge.install(sync,local)
+  sync.setNotificationRecoverySink { session,member ->
+   if(member.role=="parent") recoverParentCheckins(sync,session)
+  }
  }
 }

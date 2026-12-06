@@ -5,6 +5,9 @@ android { namespace = "com.petalquest.core.ui"; compileSdk = 37
  buildFeatures { compose = true }
 }
 dependencies {
+ testImplementation("junit:junit:4.13.2")
+ testImplementation("org.json:json:20240303")
+ api("androidx.compose.foundation:foundation")
  api(project(":core:sync"))
  api(project(":core:network"))
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

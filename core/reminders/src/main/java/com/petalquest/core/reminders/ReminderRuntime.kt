@@ -10,6 +10,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -19,7 +21,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Host must bind only after authenticating, and clear BEFORE signout/account/role change. */
-data class ReminderOwnership(val userId: String, val familyId: String, val role: String, val sessionId: String) {
+data class ReminderOwnership(val userId: String, val familyId: String, val role: String, val sessionId: String,
+    internal val sharingAccount: String? = null) {
     init { require(listOf(userId, familyId, role, sessionId).all { it.isNotBlank() }) }
     internal fun key() = digest(listOf(userId, familyId, role, sessionId).joinToString("\u0000"))
 }
@@ -42,7 +45,18 @@ internal fun digest(value: String) = MessageDigest.getInstance("SHA-256")
 
 class ReminderRuntime private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("reminders_state", Context.MODE_PRIVATE)
-    private val db = Room.databaseBuilder(context, ReminderDatabase::class.java, "reminders.db").build()
+    private val db = Room.databaseBuilder(context, ReminderDatabase::class.java, "reminders.db")
+        .addMigrations(object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE personal_reminder_rules ADD COLUMN shared INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""CREATE TABLE personal_reminder_changes (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, accountKey TEXT NOT NULL,
+                    reminderId TEXT NOT NULL, action TEXT NOT NULL, dispatched INTEGER NOT NULL, payload TEXT NOT NULL
+                )""")
+                db.execSQL("CREATE INDEX index_personal_reminder_changes_accountKey_sequence ON personal_reminder_changes (accountKey, sequence)")
+                db.execSQL("CREATE INDEX index_personal_reminder_changes_accountKey_reminderId ON personal_reminder_changes (accountKey, reminderId)")
+            }
+        }).build()
     private val dao get() = db.reminders()
     private val alarms get() = context.getSystemService(AlarmManager::class.java)
     private val notifications get() = NotificationManagerCompat.from(context)
@@ -69,10 +83,13 @@ class ReminderRuntime private constructor(private val context: Context) {
                 clearLocked()
                 prefs.edit().clear().putString("owner", next).commit()
             }
+            if (prefs.getString("sharingAccount", null) != ownership?.sharingAccount)
+                prefs.edit().putString("sharingAccount", ownership?.sharingAccount).commit()
             if (next != null && !prefs.getBoolean("policyInitialized", false)) {
                 prefs.edit().putString("quietStart", "22:00").putString("quietEnd", "07:00")
                     .putInt("snooze", 10).putBoolean("policyInitialized", true).commit()
             }
+            if (ownership != null) prefs.edit().putString("role", ownership.role).commit()
             createChannel()
             rebuildLocked()
         }
@@ -80,7 +97,7 @@ class ReminderRuntime private constructor(private val context: Context) {
     suspend fun clearOwnership() = bindOwnership(null)
     private fun clearLocked() {
         dao.all().forEach { cancel(it) }; alarms.cancel(pending("maintenance", "rebuild"))
-        db.runInTransaction { dao.clear(); dao.clearRules() }
+        db.runInTransaction { dao.clear(); dao.clearLocalRules() }
     }
     private fun requireOwner(ownership: ReminderOwnership): String = ownership.key().also {
         check(owner() == it) { "Reminder session no longer active" }
@@ -142,7 +159,15 @@ class ReminderRuntime private constructor(private val context: Context) {
         synchronized(lock) {
             val binding = requireOwner(ownership)
             val old = dao.all().filter { it.source == "personal:${reminder.id}" }
-            val existingRule = dao.rules().firstOrNull { it.id == reminder.id && it.owner == binding }
+            val existingRule = dao.rules().firstOrNull {
+                it.id == reminder.id && (it.owner == binding || it.owner == ownership.sharingAccount)
+            }
+            val shared = existingRule?.shared ?: (ownership.role == "teen" && ownership.sharingAccount != null)
+            if (shared) {
+                UUID.fromString(reminder.id)
+                require(reminder.oneOffDate == null || reminder.oneOffDate.year in 1..9999)
+                require('\u0000' !in reminder.title)
+            }
             val sameSchedule = existingRule != null && existingRule.time == reminder.time.toString() &&
                 days(existingRule.weekdays) == reminder.weekdays && existingRule.date == reminder.oneOffDate?.toString().orEmpty() &&
                 existingRule.zone == reminder.zoneId
@@ -150,10 +175,13 @@ class ReminderRuntime private constructor(private val context: Context) {
                 if (sameSchedule) old.forEach { it.title = reminder.title; dao.put(it) }
                 else old.forEach { dao.delete(it.id) }
                 dao.putRule(PersonalReminderRule().apply {
-                    id = reminder.id; owner = binding; title = reminder.title; time = reminder.time.toString()
+                    id = reminder.id; owner = if (shared) checkNotNull(ownership.sharingAccount) else binding
+                    title = reminder.title; time = reminder.time.toString()
                     weekdays = reminder.weekdays.joinToString(",") { it.value.toString() }
                     date = reminder.oneOffDate?.toString().orEmpty(); zone = reminder.zoneId
+                    this.shared = shared
                 })
+                if (shared) enqueuePersonalChange(ownership, reminder.id, if (existingRule == null) "create" else "update", reminder)
             }
             if (sameSchedule) old.forEach { notifications.cancel(it.id, 1) }
             else old.forEach { cancel(it) }
@@ -162,16 +190,59 @@ class ReminderRuntime private constructor(private val context: Context) {
     }
     suspend fun removePersonal(ownership: ReminderOwnership, id: String) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            requireOwner(ownership)
+            val binding = requireOwner(ownership)
             val old = dao.all().filter { it.source == "personal:$id" }
-            db.runInTransaction { dao.deleteRule(id); old.forEach { dao.delete(it.id) } }
+            val rule = dao.rules().firstOrNull { it.id == id && (it.owner == binding || it.owner == ownership.sharingAccount) }
+                ?: return@synchronized
+            db.runInTransaction {
+                if (rule.shared) {
+                    val account = checkNotNull(ownership.sharingAccount)
+                    val localOnly = dao.hasUndispatchedPersonalCreate(account, id)
+                    dao.clearPersonalChanges(account, id)
+                    if (!localOnly) enqueuePersonalChange(ownership, id, "delete", null)
+                }
+                dao.deleteRule(id)
+                old.forEach { dao.delete(it.id) }
+            }
             old.forEach { cancel(it) }
         }
     }
+    private fun enqueuePersonalChange(ownership: ReminderOwnership, id: String, action: String, reminder: PersonalReminder?) {
+        val accountKey = checkNotNull(ownership.sharingAccount)
+        val payload = JSONObject().put("p_request_id", UUID.randomUUID().toString())
+            .put("p_reminder_id", id).put("p_action", action)
+            .put("p_title", reminder?.title ?: JSONObject.NULL)
+            .put("p_local_time", reminder?.time?.let { it.withNano(it.nano / 1000 * 1000).toString() } ?: JSONObject.NULL)
+            .put("p_local_date", reminder?.oneOffDate?.toString() ?: JSONObject.NULL)
+            .put("p_weekdays", JSONArray(reminder?.weekdays?.map(DayOfWeek::getValue).orEmpty()))
+            .put("p_time_zone", reminder?.zoneId ?: JSONObject.NULL)
+        dao.queuePersonalChange(PersonalReminderChange().apply {
+            this.accountKey = accountKey
+            this.reminderId = id
+            this.action = action
+            this.payload = payload.toString()
+        })
+    }
+    internal suspend fun takePersonalChange(ownership: ReminderOwnership): PersonalReminderChange? =
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                requireOwner(ownership)
+                val account = checkNotNull(ownership.sharingAccount)
+                dao.nextPersonalChange(account)?.also { dao.markPersonalChangeDispatched(account, it.sequence) }
+            }
+        }
+
+    internal suspend fun acknowledgePersonalChange(ownership: ReminderOwnership, sequence: Long) =
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                requireOwner(ownership)
+                dao.acknowledgePersonalChange(checkNotNull(ownership.sharingAccount), sequence)
+            }
+        }
     suspend fun personalReminders(ownership: ReminderOwnership): List<PersonalReminder> = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val binding = requireOwner(ownership)
-            dao.rules().filter { it.owner == binding }.map { r -> PersonalReminder(r.id, r.title,
+            dao.rules().filter { it.owner == binding || it.owner == ownership.sharingAccount }.map { r -> PersonalReminder(r.id, r.title,
                 LocalTime.parse(r.time), days(r.weekdays), r.date.takeIf { it.isNotEmpty() }?.let(LocalDate::parse), r.zone) }
         }
     }
@@ -193,13 +264,12 @@ class ReminderRuntime private constructor(private val context: Context) {
             require(ownership.role.equals("parent", true))
             if (plan.enabled) {
                 require(plan.recipientUserIds.isNotEmpty() && plan.weekdays.isNotEmpty())
-                require(!plan.suppressionPolicy.isNullOrBlank() && plan.wednesdayShiftThrough != null)
-                require(plan.wednesdayShiftThrough.year == 2026)
+                require(!plan.suppressionPolicy.isNullOrBlank())
             }
             val json = JSONObject().put("enabled", plan.enabled)
                 .put("recipients", JSONArray(plan.recipientUserIds.toList()))
                 .put("weekdays", JSONArray(plan.weekdays.map { it.value }))
-                .put("suppression", plan.suppressionPolicy).put("shiftThrough", plan.wednesdayShiftThrough?.toString())
+                .put("suppression", plan.suppressionPolicy).put("scheduleVersion", plan.scheduleVersion)
             prefs.edit().putString("parentPlan", json.toString()).commit()
             // A changed policy invalidates all already resolved checkpoints until host confirms fresh state.
             val stale = dao.all().filter { it.source == "checkpoint" }
@@ -216,7 +286,7 @@ class ReminderRuntime private constructor(private val context: Context) {
             (0 until recipients.length()).map { recipients.getString(it) }.toSet(),
             (0 until weekdays.length()).map { DayOfWeek.of(weekdays.getInt(it)) }.toSet(),
             json.optString("suppression").takeIf { it.isNotBlank() && it != "null" },
-            json.optString("shiftThrough").takeIf { it.isNotBlank() && it != "null" }?.let(LocalDate::parse))
+            json.optInt("scheduleVersion", 1))
     }
     suspend fun parentCheckpointPlan(ownership: ReminderOwnership): ParentCheckpointPlan = withContext(Dispatchers.IO) {
         synchronized(lock) { requireOwner(ownership); parentPlanLocked() }
@@ -230,19 +300,25 @@ class ReminderRuntime private constructor(private val context: Context) {
             val incoming = if (!plan.enabled || ownership.userId !in plan.recipientUserIds) emptyList() else confirmed
                 .filter { !it.suppress && it.localDate.dayOfWeek in plan.weekdays }.map { value ->
                     val slot = ParentCheckpointPlan.slots.single { it.key == value.slotKey }
-                    val shifted = value.localDate.dayOfWeek == DayOfWeek.WEDNESDAY && value.localDate.year == 2026 &&
-                        plan.wednesdayShiftThrough != null && value.localDate <= plan.wednesdayShiftThrough
-                    val time = if (shifted) slot.wednesdayTime ?: slot.time else slot.time
+                    val time = slot.time
                     occurrence(binding, "checkpoint", "${slot.key}/${value.localDate}/$time", slot.title,
                         value.localDate, time, ZoneId.of(FAMILY_ZONE))
                 }
             val ids = incoming.map { it.id }.toSet()
             val stale = dao.all().filter { it.source == "checkpoint" && it.id !in ids && (coveredDates==null || LocalDate.parse(it.routeDate) in coveredDates) }
+            val changedTitles=incoming.filter { next -> dao.get(next.id)?.title?.let { it!=next.title }==true }
             db.runInTransaction {
                 stale.forEach { dao.delete(it.id) }
-                incoming.forEach { if (dao.get(it.id) == null) dao.put(it) }
+                incoming.forEach { next ->
+                    val existing=dao.get(next.id)
+                    if(existing==null) dao.put(next) else { existing.title=next.title;dao.put(existing) }
+                }
             }
-            stale.forEach { cancel(it) }
+            stale.forEach { cancel(it); prefs.edit().remove("expires:${it.id}").commit() }
+            changedTitles.forEach { notifications.cancel(it.id,1) }
+            // Persist the original date's cutoff before scheduling, retaining any
+            // earlier cutoff and all existing dismiss, delivery and snooze state.
+            incoming.forEach { expiry(it) }
             rebuildLocked()
         }
     }
@@ -251,7 +327,7 @@ class ReminderRuntime private constructor(private val context: Context) {
         synchronized(lock) {
             val binding=requireOwner(ownership)
             require(ownership.role=="teen")
-            val title=TeenCheckpointPolicy.pendingText(titles)
+            val title=TeenCheckpointPolicy.homePendingText(titles)
             val incoming=if(title==null) emptyList() else times.distinct().map { time ->
                 occurrence(binding,"home_pending","$date/$time",title,date,time,ZoneId.of(FAMILY_ZONE))
             }
@@ -311,16 +387,40 @@ class ReminderRuntime private constructor(private val context: Context) {
         (Build.VERSION.SDK_INT < 26 || context.getSystemService(NotificationManager::class.java)
             .getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
     suspend fun rebuild() = withContext(Dispatchers.IO) { synchronized(lock) { rebuildLocked() } }
+    fun canScheduleExact(): Boolean = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+    private fun scheduleDelivery(at: Long, intent: PendingIntent) {
+        if (canScheduleExact()) {
+            try { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent); return }
+            catch (_: SecurityException) { /* Access can be revoked between check and schedule. */ }
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    }
     private fun days(raw: String) = raw.split(',').filter { it.isNotEmpty() }.map { DayOfWeek.of(it.toInt()) }.toSet()
     private fun occurrence(binding: String, source: String, identity: String, title: String,
         date: LocalDate, time: LocalTime, zone: ZoneId) = ReminderOccurrence().apply {
         id = digest("$binding/$source/$identity"); owner = binding; this.source = source
         this.title = title; routeDate = date.toString(); dueAt = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
     }
+    private fun expiry(row: ReminderOccurrence): Long {
+        val key="expires:${row.id}"
+        val stored=prefs.getLong(key,Long.MAX_VALUE)
+        if(row.source!="checkpoint") return stored
+        val cutoff=CheckpointExpiry.atEndOfDay(row.routeDate,stored)
+        // Backfill existing rows during every rebuild/receiver delivery, without needing
+        // another dashboard snapshot or changing the Room schema.
+        if(cutoff!=stored) prefs.edit().putLong(key,cutoff).commit()
+        return cutoff
+    }
+    private fun isParentDevice() = prefs.getString("role", null) == "parent" || prefs.contains("parentPlan")
+    private fun retiredParentReminder(row: ReminderOccurrence) =
+        row.source == "checkpoint" && parentPlanLocked().scheduleVersion != ParentCheckpointPlan().scheduleVersion ||
+            row.source.startsWith("personal:") && isParentDevice()
+
     private fun rebuildLocked() {
         val binding = owner() ?: return
         val now = System.currentTimeMillis()
-        dao.rules().filter { it.owner == binding }.forEach { rule ->
+        val sharingAccount = prefs.getString("sharingAccount", null)
+        dao.rules().filter { !isParentDevice() && (it.owner == binding || it.owner == sharingAccount) }.forEach { rule ->
             val zone = ZoneId.of(rule.zone)
             val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             val dates = if (rule.date.isNotEmpty()) listOf(LocalDate.parse(rule.date))
@@ -331,15 +431,16 @@ class ReminderRuntime private constructor(private val context: Context) {
             }
         }
         dao.all().forEach { row ->
+            if (retiredParentReminder(row)) { cancel(row); dao.delete(row.id); return@forEach }
             if (row.owner != binding) { cancel(row); return@forEach }
-            if (prefs.getLong("expires:${row.id}", Long.MAX_VALUE) <= now) {
+            if (expiry(row) <= now) {
                 row.dismissed = true; dao.put(row); cancel(row); return@forEach
             }
             val deliveryKey = if (row.snoozedUntil > 0) "${row.id}/snooze/${row.snoozedUntil}" else row.id
             if (!row.dismissed && dao.delivered(deliveryKey) == 0) {
                 val whenAt = deliveryTime(row)
                 // Do not replay missed occurrences on restart, grant, or clock correction.
-                if (whenAt >= now) alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pending(row.id, "deliver"))
+                if (whenAt >= now) scheduleDelivery(whenAt, pending(row.id, "deliver"))
                 // Preserve an already registered, overdue inexact alarm: Android may still deliver it late.
             }
         }
@@ -375,9 +476,10 @@ class ReminderRuntime private constructor(private val context: Context) {
         synchronized(lock) {
             if (action == "rebuild") { rebuildLocked(); return@synchronized }
             val row = dao.get(id) ?: return@synchronized
+            if (retiredParentReminder(row)) { cancel(row); dao.delete(row.id); return@synchronized }
             if (row.owner != owner() || row.dismissed) return@synchronized
             val now = System.currentTimeMillis()
-            if (prefs.getLong("expires:${row.id}", Long.MAX_VALUE) <= now) {
+            if (expiry(row) <= now) {
                 row.dismissed = true; dao.put(row); cancel(row); return@synchronized
             }
             when (action) {
@@ -385,7 +487,9 @@ class ReminderRuntime private constructor(private val context: Context) {
                 "snooze" -> {
                     val minutes = prefs.getInt("snooze", 0)
                     if (minutes > 0 && dao.delivered(row.id) > 0) {
-                        row.snoozedUntil = now + minutes * 60_000L; dao.put(row); cancel(row); rebuildLocked()
+                        val next=CheckpointExpiry.snoozeUntil(now,minutes,expiry(row))
+                        if(next==null) { row.dismissed=true;dao.put(row);cancel(row) }
+                        else { row.snoozedUntil=next;dao.put(row);cancel(row);rebuildLocked() }
                     }
                 }
                 "deliver" -> {
@@ -397,9 +501,9 @@ class ReminderRuntime private constructor(private val context: Context) {
                     val claim = ReminderDelivery().apply { this.id = key; deliveredAt = now }
                     if (dao.claim(claim) == -1L) return@synchronized
                     createChannel()
-                    val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(com.petalquest.core.sync.R.drawable.ic_notification_lotus)
                         .setContentTitle("Petal Quest").setContentText("You have a reminder.").build()
-                    val builder = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    val builder = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(com.petalquest.core.sync.R.drawable.ic_notification_lotus)
                         .setContentTitle("Petal Quest reminder").setContentText(row.title).setAutoCancel(true)
                         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
                         .setDeleteIntent(pending(id, "dismiss"))
@@ -408,6 +512,14 @@ class ReminderRuntime private constructor(private val context: Context) {
                     context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
                         launch.data = Uri.Builder().scheme("petalquest-reminder").authority(context.packageName).appendPath(id).build()
                         launch.putExtra("reminder_date", row.routeDate).putExtra("reminder_owner", row.owner)
+                        val destination=when(row.source) {
+                            "school_pending" -> "school"
+                            "home_pending","checkpoint" -> "review"
+                            "assigned" -> "routines"
+                            "review" -> "results"
+                            else -> if(row.source.startsWith("personal:")) "reminders" else "today"
+                        }
+                        launch.putExtra("reminder_destination",destination)
                         builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                     }
                     try { notifications.notify(id, 1, builder.build()) } catch (_: SecurityException) { /* revoked concurrently */ }

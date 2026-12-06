@@ -11,24 +11,24 @@ import com.petalquest.core.sync.FamilySync
 
 /** Requests a fresh read after returning from another app; never dispatches queued mutations. */
 @Composable
-fun FamilyForegroundRefresh(onBackground: () -> Unit, onReturn: () -> Unit) {
+fun FamilyForegroundRefresh(onBackground: () -> Unit, onReturn: () -> Unit, manageSyncLifecycle: Boolean = true) {
     val lifecycle = (LocalContext.current as? LifecycleOwner)?.lifecycle
     val background = rememberUpdatedState(onBackground)
     val returned = rememberUpdatedState(onReturn)
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle,manageSyncLifecycle) {
         var wasAway = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                FamilySync.get()?.onBackground()
+                if(manageSyncLifecycle) FamilySync.get()?.onBackground()
                 wasAway = true
                 background.value()
             } else if (event == Lifecycle.Event.ON_RESUME) {
-                FamilySync.get()?.onForeground()
+                if(manageSyncLifecycle) FamilySync.get()?.onForeground()
                 if(wasAway) { wasAway = false; returned.value() }
             }
         }
         lifecycle?.addObserver(observer)
-        if(lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true) FamilySync.get()?.onForeground()
-        onDispose { lifecycle?.removeObserver(observer); FamilySync.get()?.onBackground() }
+        if(manageSyncLifecycle && lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED)==true) FamilySync.get()?.onForeground()
+        onDispose { lifecycle?.removeObserver(observer); if(manageSyncLifecycle) FamilySync.get()?.onBackground() }
     }
 }

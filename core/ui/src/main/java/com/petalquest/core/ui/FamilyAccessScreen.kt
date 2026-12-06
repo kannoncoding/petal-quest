@@ -27,11 +27,14 @@ import org.json.JSONObject
 fun FamilyAccessScreen(isParent: Boolean, config: ServiceConfig, localData: LocalData, modifier: Modifier = Modifier,
  teenContent: (@Composable (Membership, Session, FamilyService, suspend () -> String) -> Unit)? = null,
  parentContent: (@Composable (Membership, Session, FamilyService, suspend () -> String) -> Unit)? = null,
- parentRecovery: (@Composable () -> Unit)? = null) {
+ parentRecovery: (@Composable () -> Unit)? = null,
+ teenContentWithAccount: (@Composable (Membership, Session, FamilyService, suspend () -> String, @Composable () -> Unit) -> Unit)? = null,
+ parentContentWithAccount: (@Composable (Membership, Session, FamilyService, suspend () -> String, @Composable () -> Unit) -> Unit)? = null,
+ formatTimestamp: (String) -> String = { it }) {
  val scope = rememberCoroutineScope()
  val context = LocalContext.current
  val service = remember(config) { FamilyService(config) }
- var live by remember { mutableStateOf(false) }
+ var live by remember { mutableStateOf(config.available) }
  var session by remember { mutableStateOf<Session?>(null) }
  var sessionLoaded by remember { mutableStateOf(false) }
  var requiresReset by remember { mutableStateOf(false) }
@@ -92,63 +95,57 @@ fun FamilyAccessScreen(isParent: Boolean, config: ServiceConfig, localData: Loca
    action { reload() }
   }
  }
- Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-  Text(if(isParent) "Petal Quest · Parent" else "Petal Quest · Teen",style=MaterialTheme.typography.headlineSmall)
-  Text(if(live) "LIVE · " + config.environment else "DEMO · offline preview")
-  Text(if(live) "Family permissions come from your verified server membership." else "Explore the family setup flow. No family changes are sent in demo mode.")
-  Row { Text("Use live service"); Switch(checked=live,onCheckedChange={ live=it; message=""; issuedCode="" },enabled=config.available && !busy && sessionLoaded && !requiresReset) }
-  if(requiresReset) OutlinedButton(enabled=!busy,onClick={action { withContext(Dispatchers.IO) { localData.resetLocalFamilyAndSession() };session=null;memberships=emptyList();requiresReset=false;message="Local family access reset. Private health data retained." }}) { Text("Reset local family access") }
+ val accountContent: @Composable () -> Unit = {
+ Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+  Text(if(isParent) "Parent account" else "Your family",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  Text(if(session == null) { if(isParent) "Welcome back" else "Connect to your family" } else "Family settings",style=MaterialTheme.typography.headlineLarge)
+  Text(if(isParent) "Manage your family’s quests and rewards." else "Your quests, progress and family connection.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+  if(requiresReset) OutlinedButton(shape=MaterialTheme.shapes.medium,enabled=!busy,onClick={action { withContext(Dispatchers.IO) { localData.resetLocalFamilyAndSession() };session=null;memberships=emptyList();requiresReset=false;message="Local family access reset. Private health data retained." }}) { Text("Reset local family access") }
   if(!config.available) Text("Live access is disabled: this build has no local public service configuration.")
   if(!live) {
    Text(if(isParent) "Parents sign in, create a family, and share expiring invitation or teen pairing codes." else "Ask your parent for a teen pairing code. Live pairing requires anonymous sign-in to be enabled by the project administrator.")
   } else if(session==null) {
    if(isParent) {
-    OutlinedTextField(email,{email=it},label={Text("Email")},singleLine=true)
-    OutlinedTextField(password,{password=it},label={Text("Password")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
-    Button(enabled=!busy && email.isNotBlank() && password.isNotBlank(),onClick={action { try { save(service.signIn(email.trim(),password)); reload() } finally { password="" } }}) {Text("Sign in")}
+    OutlinedTextField(email,{email=it},modifier=Modifier.fillMaxWidth(),label={Text("Email")},singleLine=true,shape=MaterialTheme.shapes.medium)
+    OutlinedTextField(password,{password=it},modifier=Modifier.fillMaxWidth(),label={Text("Password")},visualTransformation=PasswordVisualTransformation(),singleLine=true,shape=MaterialTheme.shapes.medium)
+    PetalSectionCard("Sign in to Petal Quest") { Text("Sign in to manage your family’s quests and rewards.") }
+    Button(shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!busy && email.isNotBlank() && password.isNotBlank(),onClick={action { try { save(service.signIn(email.trim(),password)); reload() } finally { password="" } }}) {Text("Sign in")}
     parentRecovery?.invoke()
-    Text("Use your provisioned parent account. Account registration and email confirmation are managed separately.")
+    Text("Use your parent account. For help signing in, contact the family administrator.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
    } else {
-    OutlinedTextField(code,{code=it},label={Text("Parent's pairing code")},singleLine=true)
-    Button(enabled=!busy && code.isNotBlank(),onClick={action { save(service.anonymousSignIn()); val result=service.rpc("redeem_teen_pairing",token(),JSONObject().put("p_code",code.trim())); reload(); check(memberships.any { it.familyId==result.getString("family_id") && it.role=="teen" }) { "Membership could not be verified. Refresh family access." }; code=""; message="Connected. Membership loaded from service." }}) {Text("Connect to family")}
-    Text("Anonymous authentication must be enabled by the project administrator.")
+    PetalSectionCard("Your family connection") { Text("Ask your parent for a pairing code to bring your quests, rewards and progress together.") }
+    OutlinedTextField(code,{code=it},modifier=Modifier.fillMaxWidth(),label={Text("Parent's pairing code")},singleLine=true,shape=MaterialTheme.shapes.medium)
+    Button(shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!busy && code.isNotBlank(),onClick={action { save(service.anonymousSignIn()); val result=service.rpc("redeem_teen_pairing",token(),JSONObject().put("p_code",code.trim())); reload(); check(memberships.any { it.familyId==result.getString("family_id") && it.role=="teen" }) { "Membership could not be verified. Refresh family access." }; code=""; message="Connected. Membership loaded from service." }}) {Text("Connect to family")}
    }
   } else {
-   Text("Signed in")
+   PetalStatusBadge("Signed in",PetalStatusTone.Success)
    if(membershipStale) Text("Saved family access · current permissions will be checked by the service when requests are sent.")
-   Button(enabled=!busy,onClick={action { reload() }}) {Text("Refresh family access")}
+   Button(shape=MaterialTheme.shapes.medium,enabled=!busy,onClick={action { reload() }}) {Text("Refresh family access")}
    memberships.forEach { membership ->
-    OutlinedButton(enabled=!busy,onClick={selectedFamily=membership.familyId}) {Text((if(selectedFamily==membership.familyId) "✓ " else "") + membership.familyName + " · " + membership.role)}
+    OutlinedButton(shape=MaterialTheme.shapes.medium,enabled=!busy,onClick={selectedFamily=membership.familyId}) {Text((if(selectedFamily==membership.familyId) "✓ " else "") + membership.familyName + " · " + membership.role)}
    }
    if(memberships.isEmpty()) Text("No family membership yet.")
    if(isParent) {
     OutlinedTextField(familyName,{familyName=it},label={Text("Family name")})
-    Button(enabled=!busy && familyName.isNotBlank(),onClick={action { service.rpc("create_family",token(),JSONObject().put("p_name",familyName.trim())); reload(); message="Family created." }}) {Text("Create family")}
+    Button(shape=MaterialTheme.shapes.medium,enabled=!busy && familyName.isNotBlank(),onClick={action { service.rpc("create_family",token(),JSONObject().put("p_name",familyName.trim())); reload(); message="Family created." }}) {Text("Create family")}
     OutlinedTextField(code,{code=it},label={Text("Parent invitation code")})
-    Button(enabled=!busy && code.isNotBlank(),onClick={action { val result=service.rpc("accept_parent_invite",token(),JSONObject().put("p_code",code.trim()));reload();check(memberships.any { it.familyId==result.getString("family_id") && it.role=="parent" }) { "Membership could not be verified. Refresh family access." };code="";message="Invitation accepted." }}) {Text("Accept parent invitation")}
+    Button(shape=MaterialTheme.shapes.medium,enabled=!busy && code.isNotBlank(),onClick={action { val result=service.rpc("accept_parent_invite",token(),JSONObject().put("p_code",code.trim()));reload();check(memberships.any { it.familyId==result.getString("family_id") && it.role=="parent" }) { "Membership could not be verified. Refresh family access." };code="";message="Invitation accepted." }}) {Text("Accept parent invitation")}
     if(memberships.any { it.familyId==selectedFamily && it.role=="parent" }) {
-     memberships.firstOrNull { it.familyId==selectedFamily && it.role=="parent" }?.let { member -> key(member.familyId,session!!.userId,session!!.generation) { parentContent?.invoke(member,session!!,service,{ token() }) } }
-     key(selectedFamily, session!!.userId, config.url) { ParentHealthControls(service, selectedFamily, { token() }, !busy) }
      listOf("Invite parent" to "issue_parent_invite", "Pair teen" to "issue_teen_pairing").forEach { (label,rpc) ->
-      Button(enabled=!busy,onClick={action { val result=service.rpc(rpc,token(),JSONObject().put("p_family_id",selectedFamily));issuedCode=result.getString("code");message="Code expires: " + result.getString("expires_at") }}) {Text(label)}
+      Button(shape=MaterialTheme.shapes.medium,enabled=!busy,onClick={action { val result=service.rpc(rpc,token(),JSONObject().put("p_family_id",selectedFamily));issuedCode=result.getString("code");message="Code expires: " + formatTimestamp(result.getString("expires_at")) }}) {Text(label)}
      }
     }
    } else if(memberships.isEmpty()) {
     OutlinedTextField(code,{code=it},label={Text("Parent's pairing code")})
-    Button(enabled=!busy && code.isNotBlank(),onClick={action {val result=service.rpc("redeem_teen_pairing",token(),JSONObject().put("p_code",code.trim()));reload();check(memberships.any { it.familyId==result.getString("family_id") && it.role=="teen" }) { "Membership could not be verified. Refresh family access." };code="";message="Connected."}}) {Text("Connect to family")}
+    Button(shape=MaterialTheme.shapes.medium,enabled=!busy && code.isNotBlank(),onClick={action {val result=service.rpc("redeem_teen_pairing",token(),JSONObject().put("p_code",code.trim()));reload();check(memberships.any { it.familyId==result.getString("family_id") && it.role=="teen" }) { "Membership could not be verified. Refresh family access." };code="";message="Connected."}}) {Text("Connect to family")}
    }
-   if(!isParent && live && session != null) {
-    memberships.firstOrNull { it.familyId==selectedFamily && it.role=="teen" }?.let { member ->
-     key(member.familyId,session!!.userId,session!!.generation,config.url) { teenContent?.invoke(member,session!!,service,{ token() }) }
-    }
-   }
-   OutlinedButton(enabled=!busy,onClick={action { withContext(Dispatchers.IO) { com.petalquest.core.sync.FamilySync.get()?.logout() ?: localData.logout() }; session=null;memberships=emptyList();selectedFamily="";code="";password="";message="Signed out. Local family session cleared." }}) {Text("Sign out and clear local session")}
+   OutlinedButton(shape=MaterialTheme.shapes.medium,enabled=!busy,onClick={action { withContext(Dispatchers.IO) { com.petalquest.core.sync.FamilySync.get()?.logout() ?: localData.logout() }; session=null;memberships=emptyList();selectedFamily="";code="";password="";message="Signed out. Local family session cleared." }}) {Text("Sign out and clear local session")}
   }
   if(busy) CircularProgressIndicator()
   if(live && issuedCode.isNotBlank()) {
    Text("Share this code only with the intended family member.")
    Text(issuedCode)
-   OutlinedButton(onClick={
+   OutlinedButton(shape=MaterialTheme.shapes.medium,onClick={
     val clip=ClipData.newPlainText("Petal Quest family access code",issuedCode)
     clip.description.extras=PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE",true) }
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
@@ -156,4 +153,24 @@ fun FamilyAccessScreen(isParent: Boolean, config: ServiceConfig, localData: Loca
   }
   if(message.isNotBlank()) Text(message)
  }
+ }
+ val member=memberships.firstOrNull { it.familyId==selectedFamily && it.role==(if(isParent) "parent" else "teen") }
+ val activeSession=session
+ if(!sessionLoaded) {
+  Box(modifier.fillMaxSize(),contentAlignment=androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
+ } else if(live && activeSession != null && member != null && !requiresReset) {
+  Box(modifier.fillMaxSize()) {
+  key(member.familyId,activeSession.userId,activeSession.generation,config.url) {
+   if(isParent) {
+    if(parentContentWithAccount != null) parentContentWithAccount(member,activeSession,service,{token()},accountContent)
+    else if(parentContent != null) parentContent(member,activeSession,service,{token()})
+    else accountContent()
+   } else {
+    if(teenContentWithAccount != null) teenContentWithAccount(member,activeSession,service,{token()},accountContent)
+    else if(teenContent != null) teenContent(member,activeSession,service,{token()})
+    else accountContent()
+   }
+  }
+  }
+ } else accountContent()
 }

@@ -41,8 +41,23 @@ class FamilyService(private val config: ServiceConfig) {
      "stale_routine_refresh_required", "stale_note_refresh_required", "stale_day_revision_refresh_required", "stale_review_refresh_required", "stale_catalogue_refresh_required", "stale_revision_refresh_required", "version_conflict", "outcome_already_resolved" -> "Another decision changed this item. Refresh and review its latest state."
      "day_sealed", "result_sealed", "sealed_day", "appeal_expired", "day_seal_reached" -> "This day has sealed. Its result can no longer change."
      "insufficient_coins", "insufficient_balance" -> "There are not enough available coins for this approval."
+     "attitude_coin_freeze" -> "Coin spending is frozen until seven consecutive finalized days have all attitude checks approved or excused."
      "invalid_history_range" -> "Enter a valid history date."
      "future_effective_date_required", "effective_date_must_be_future" -> "Choose an effective date after today in Costa Rica."
+     "vacation_change_not_found", "vacation_change_already_cancelled" -> "This vacation change is no longer available. Refresh the schedule."
+     "future_vacation_change_required" -> "Only vacation changes after today can be cancelled."
+     "future_vacation_dates_required" -> "Choose a first vacation day after today and a last vacation day on or after the first."
+     "published_day_correction_unresolved" -> "This day has already been published. Open History to see its result."
+     "historical_catalogue_snapshot_required" -> "The saved duty schedule for this day is incomplete or inconsistent. The result was not published."
+     "invalid_day" -> "Choose today or an earlier day."
+     "task_not_unsubmitted", "review_transition_unavailable_refresh_required" -> "This task changed before the decision was saved. Refresh to see its latest state."
+     "stale_reward_state", "stale_reward_day" -> "Rewards changed before this decision was saved. Refresh and review the latest state."
+     "published_day_required" -> "Finalize yesterday's result before confirming its rewards."
+     "privilege_reason_required" -> "Enter a reason for this privilege adjustment."
+     "reward_restore_selection_required" -> "Choose one inactive privilege to recover."
+     "reward_loss_selection_required", "invalid_loss_selection" -> "Choose the active privileges required by this day's result."
+     "reward_restore_not_available" -> "This day's result does not allow another privilege recovery."
+     "invalid_reward_day" -> "Refresh Rewards to review yesterday's result."
      "pending_reviews_require_resolution", "pending_reviews_exist", "pending_submissions_require_review" -> "Resolve all pending submissions before publishing this day."
      "explicit_cash_amount_and_reason_required", "cash_amount_and_note_required", "reason_required", "note_required" -> "Enter the required amount and reason before confirming."
      "day_taskset_must_total_100", "catalogue_day_must_total_100:0", "catalogue_day_must_total_100:1", "catalogue_day_must_total_100:2", "catalogue_day_must_total_100:3", "catalogue_day_must_total_100:4", "catalogue_day_must_total_100:5", "catalogue_day_must_total_100:6", "daily_total_must_be_100", "catalogue_daily_total_must_be_100", "invalid_catalogue_total" -> "The enabled duties must total 100 points on every day."
@@ -81,12 +96,18 @@ class FamilyService(private val config: ServiceConfig) {
   val items = JSONArray(request("/rest/v1/memberships?select=family_id,user_id,role,actor_id,active,family:families(name)&active=eq.true&user_id=eq." + userId,token))
   return (0 until items.length()).map { val row=items.getJSONObject(it); Membership(row.getString("family_id"),row.getString("user_id"),row.getString("role"),row.getString("actor_id"),row.getBoolean("active"),row.optJSONObject("family")?.optString("name")?.takeIf { it.isNotBlank() } ?: "Your family") }
  }
- suspend fun rpc(name: String, token: String, args: JSONObject): JSONObject {
+ /** Read the immutable schedule already exposed under the subject-read policy. */
+ suspend fun certifiedTaskset(token: String, familyId: String, teenId: String, date: String): JSONArray? {
   requireContract(token)
-  require(name in setOf("get_vacation_preview","set_vacation_schedule","end_vacation_mode","list_school_items","school_item_action","register_family_device","unregister_family_device","list_family_notices","create_family","issue_parent_invite","issue_teen_pairing","accept_parent_invite","redeem_teen_pairing","create_occurrence","reconcile_occurrences","submit_occurrence","approve_submission","revoke_membership","issue_teen_replacement","register_device",
-   "save_assigned_routine", "correct_occurrence", "offer_bonus", "submit_bonus", "review_bonus", "reverse_deduction", "save_reflection_note", "save_task_catalogue", "confirm_cash_outcome", "review_submission_checked", "get_parent_dashboard", "review_submission", "finalize_complete_day", "enter_deduction", "review_extra_outcome", "review_reward_request", "approve_reward_request", "save_catalogue_version", "resolve_day_appeal", "get_teen_dashboard", "materialize_teen_tasks", "request_reward", "cancel_reward_request", "request_extra_outcome", "request_day_appeal",
-   "register_health_installation", "list_health_installations", "request_wipe", "list_pending_wipes", "claim_wipe", "acknowledge_wipe",
-   "upsert_period_range", "delete_period_range", "list_period_ranges", "submit_high_pain_checkin", "list_parent_checkins", "get_checkin_policy"))
+  val family=java.util.UUID.fromString(familyId)
+  val teen=java.util.UUID.fromString(teenId)
+  require(date.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+  val path="/rest/v1/day_tasksets?select=expected_tasks&family_id=eq.$family&teen_id=eq.$teen&local_date=eq.$date"
+  val rows=JSONArray(request(path,token))
+  return if(rows.length()==1) rows.getJSONObject(0).getJSONArray("expected_tasks") else null
+ }
+ suspend fun rpc(name: String, token: String, args: JSONObject): JSONObject = permittedFamilyRpc(name) {
+  requireContract(token)
   val result = JSONObject(request("/rest/v1/rpc/" + name,token,args))
   if(result.has("error")) throw IllegalStateException(when(result.optString("error")) {
    "rate_limited" -> "Too many code attempts. Wait and try again."
@@ -95,7 +116,7 @@ class FamilyService(private val config: ServiceConfig) {
   if(name == "accept_parent_invite" || name == "redeem_teen_pairing") {
    check(result.optString("family_id").isNotBlank() && result.optString("actor_id").isNotBlank() && result.optString("role") == if(name == "accept_parent_invite") "parent" else "teen") { "Membership response was incomplete. Refresh family access." }
   }
-  return result
+  result
  }
  data class HealthInstallation(val installationId: String, val enrollmentGeneration: String, val wipeStatus: String?)
  data class PeriodRange(val installationId: String, val recordId: String, val startDate: String, val endDate: String?)

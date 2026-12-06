@@ -14,8 +14,8 @@ android {
         applicationId = "petalquest.parent"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 26
+        versionName = "2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -24,6 +24,15 @@ android {
         debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+        }
+        create("trial") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-family-trial"
+            isDebuggable = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
         }
         create("staging") {
  initWith(getByName("debug")); applicationIdSuffix = ".staging"; matchingFallbacks += "debug"
@@ -56,6 +65,8 @@ android.buildTypes.configureEach {
 }
 androidComponents { beforeVariants(selector().withBuildType("staging")) { it.enable = rootProject.file("../Configuration/Supabase/staging.local.json").isFile && rootProject.file("../Configuration/Firebase/Staging/google-services.json").isFile } }
 dependencies {
+    // Keep the device-credential Activity Result flow on a compatible Fragment version.
+    implementation(libs.androidx.fragment)
  implementation(project(":core:sync"))
  implementation(project(":core:reminders"))
  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
@@ -79,3 +90,5 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+dependencies { implementation("androidx.work:work-runtime-ktx:2.10.5") }

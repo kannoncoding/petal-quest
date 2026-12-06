@@ -21,6 +21,7 @@ import com.petalquest.core.data.LocalData
 import com.petalquest.core.data.Session
 import com.petalquest.core.model.ServiceConfig
 import com.petalquest.core.network.FamilyService
+import com.petalquest.core.ui.PetalSectionCard
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +33,7 @@ internal fun pushOptIn(context: Context) = File(context.noBackupFilesDir, "paren
 internal fun notificationPermission(context: Context) = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 /** Tokens remain in RAM; the service owns token persistence. SessionStore protects account switches. */
-internal suspend fun registerParentPush(context: Context, suppliedToken: String? = null) = withContext(Dispatchers.IO) {
+internal suspend fun registerParentPush(context: Context, suppliedToken: String? = null, forceFamilyRegistration: Boolean = true): Boolean = withContext(Dispatchers.IO) {
  val config = parentConfig()
  check(config.available && pushOptIn(context) && notificationPermission(context))
  val data = LocalData.getInstance(context)
@@ -54,51 +55,49 @@ internal suspend fun registerParentPush(context: Context, suppliedToken: String?
  }
  val active = data.sessionStore().read()
  check(active != null && active.userId == session.userId && active.endpointId == session.endpointId && active.generation == session.generation)
- service.rpc("register_device", session.token, JSONObject().put("p_family_id", memberships.single().familyId).put("p_push_token", token))
- val registration=com.petalquest.core.sync.FamilySync.get()?.registration ?: error("Family notifications are unavailable.")
- registration.registerToken(token)
+ val runtime=com.petalquest.core.sync.FamilySync.get() ?: error("Family notifications are unavailable.")
+ val registration=runtime.registration
+ registration.registerToken(token,force=forceFamilyRegistration,expectedGeneration=session.generation,expectedFamilyId=memberships.single().familyId)
  val confirmed=data.sessionStore().read()
  check(confirmed!=null && confirmed.userId==session.userId && confirmed.endpointId==session.endpointId && confirmed.generation==session.generation)
+ check(runtime.currentMembership()?.familyId==memberships.single().familyId)
+ // Family task/review enrollment must not depend on the separate health transport.
+ val healthConnected=try {
+  service.rpc("register_device", confirmed.token, JSONObject().put("p_family_id", memberships.single().familyId).put("p_push_token", token))
+  true
+ } catch(e:CancellationException) { throw e } catch(_:Exception) { false }
+ val current=data.sessionStore().read()
+ check(current!=null && current.userId==session.userId && current.endpointId==session.endpointId && current.generation==session.generation)
+ check(runtime.currentMembership()?.familyId==memberships.single().familyId)
+ context.getSharedPreferences("parent-notification-status",Context.MODE_PRIVATE).edit()
+  .putBoolean("healthFailed:${session.generation}:${memberships.single().familyId}",!healthConnected).commit()
+ healthConnected
 }
 
 @Composable
-fun ParentPushSetup(modifier: Modifier = Modifier) {
- val context = LocalContext.current
- val scope = rememberCoroutineScope()
- var message by remember { mutableStateOf("Enable generic parent check-in notifications on this device.") }
- var busy by remember { mutableStateOf(false) }
- fun register() {
-  if (busy) return
-  busy = true
-  scope.launch {
-   try {
-    withContext(Dispatchers.IO) { File(context.noBackupFilesDir, "parent_push_enabled").writeText("enabled") }
-    FirebaseMessaging.getInstance().isAutoInitEnabled = true
-    registerParentPush(context)
-    message = "Parent notifications enabled on this device."
-   } catch (e: CancellationException) { throw e }
-   catch (_: Exception) { message = "Sign in with an active parent account, then retry enabling notifications." }
-   finally { busy = false }
+fun ParentPushSetup(modifier: Modifier = Modifier, compact: Boolean = false, hideConfirmed: Boolean = false) {
+ val context=LocalContext.current
+ val runtime=com.petalquest.core.sync.FamilySync.get()
+ val generation=runtime?.currentSession()?.generation
+ val family=runtime?.currentMembership()?.familyId
+ val statusPrefs=remember(context) { context.getSharedPreferences("parent-notification-status",Context.MODE_PRIVATE) }
+ var healthFailed by remember(generation,family) { mutableStateOf(statusPrefs.getBoolean("healthFailed:$generation:$family",false)) }
+ DisposableEffect(statusPrefs,generation,family) {
+  val key="healthFailed:$generation:$family"
+  val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs,changed ->
+   if(changed==key) healthFailed=prefs.getBoolean(key,false)
   }
+  statusPrefs.registerOnSharedPreferenceChangeListener(listener)
+  onDispose { statusPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
  }
- val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-  if (allowed) register() else message = "Notifications are disabled. You can enable them in app settings."
+ Column(modifier=modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+ if(healthFailed) Text("Task/review notifications are connected. Health check-ins need retry: use notification settings.",style=MaterialTheme.typography.bodySmall)
+ com.petalquest.core.ui.NotificationEnrollmentCard(compact=compact && !healthFailed,hideConfirmed=hideConfirmed && !healthFailed) { force ->
+  if(force) withContext(Dispatchers.IO) { File(context.noBackupFilesDir,"parent_push_enabled").writeText("enabled") }
+  check(pushOptIn(context))
+  FirebaseMessaging.getInstance().isAutoInitEnabled=true
+  val healthConnected=registerParentPush(context,forceFamilyRegistration=force)
+  if(runtime?.currentSession()?.generation==generation && runtime?.currentMembership()?.familyId==family) healthFailed=!healthConnected
  }
- DisposableEffect(context) {
-  val lifecycle = (context as? ComponentActivity)?.lifecycle
-  val observer = LifecycleEventObserver { _, event ->
-   if (event == Lifecycle.Event.ON_RESUME && pushOptIn(context) && notificationPermission(context)) register()
-  }
-  lifecycle?.addObserver(observer)
-  onDispose { lifecycle?.removeObserver(observer) }
- }
- ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-  Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-   Text("Parent notifications", style = MaterialTheme.typography.titleSmall)
-   Text(message, style = MaterialTheme.typography.bodySmall)
-   Button(enabled = !busy && parentConfig().available, onClick = {
-    if (Build.VERSION.SDK_INT >= 33 && !notificationPermission(context)) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else register()
-   }) { Text(if (busy) "Connecting…" else "Enable / retry notifications") }
-  }
  }
 }

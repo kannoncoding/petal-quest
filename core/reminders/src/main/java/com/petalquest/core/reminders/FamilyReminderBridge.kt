@@ -31,11 +31,13 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
     val runtime = ReminderRuntime.get(sync.context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val personalReminderMutex = Mutex()
     @Volatile private var activeOwnership: ReminderOwnership? = null
     private val ownershipState = MutableStateFlow<ReminderOwnership?>(null)
     val ownershipChanges = ownershipState.asStateFlow()
     companion object {
         fun install(sync: FamilySync, local: LocalData): FamilyReminderBridge = FamilyReminderBridge(sync, local).also { bridge ->
+            sync.setPersonalReminderDrain(bridge::drainPersonalReminders)
             sync.setOwnershipSink { _, membership ->
                 val next = membership?.let(bridge::ownerFromSession)
                 bridge.activeOwnership = next
@@ -60,13 +62,29 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
             }
         }
     }
+    internal fun personalRemindersChanged() = sync.kick()
+
+    private suspend fun drainPersonalReminders(membership: Membership, send: suspend (JSONObject) -> Unit) {
+        personalReminderMutex.withLock {
+            val ownership = ownershipFor(membership) ?: error("Reminder session changed")
+            while (true) {
+                val change = runtime.takePersonalChange(ownership) ?: break
+                send(JSONObject(change.payload))
+                runtime.acknowledgePersonalChange(ownership, change.sequence)
+            }
+        }
+    }
     /** Stable generation, endpoint, family, user and host role all contribute to the binding. */
     fun ownershipFor(membership: Membership): ReminderOwnership? = ownerFromSession(membership)
         ?.takeIf { it == activeOwnership && sync.currentMembership() == membership }
     private fun ownerFromSession(membership: Membership): ReminderOwnership? {
         val session = local.sessionStore().read() ?: return null
         if (!membership.active || membership.userId != session.userId || membership.role != sync.role) return null
-        return ReminderOwnership(session.userId, membership.familyId, membership.role, "${session.endpointId}/${session.generation}")
+        val sharingAccount = if (membership.role == "teen")
+            digest(listOf(session.endpointId, session.userId, membership.familyId, membership.actorId).joinToString("\u0000"))
+            else null
+        return ReminderOwnership(session.userId, membership.familyId, membership.role,
+            "${session.endpointId}/${session.generation}", sharingAccount)
     }
     private suspend fun accept(ownership: ReminderOwnership, membership: Membership, dashboard: JSONObject) {
         if(membership.role=="parent") { acceptParent(ownership,membership,dashboard); return }
@@ -90,14 +108,18 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
             val tasks=dashboard.getJSONArray("tasks")
             val summaries=dashboard.getJSONArray("day_summaries")
             val todayResult=(0 until summaries.length()).map { summaries.getJSONObject(it) }.firstOrNull { it.optString("local_date")==serverDate.toString() }
-            if(todayResult!=null) {
+            val coveredFrom=dashboard.optString("_reminder_from").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+            val coveredTo=dashboard.optString("_reminder_to").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+            // Missing day results must not prevent reminders for authoritative, materialized
+            // duties. History-only/partial responses must not clear today's existing schedule.
+            if(todayResult!=null || coveredFrom!=null && coveredTo!=null && serverDate>=coveredFrom && serverDate<=coveredTo) {
                 val session=local.sessionStore().read()
                 val queued=if(session==null) emptySet() else local.family(session.userId,session.endpointId).pending()
                     .filter { it.kind=="QUEST_SUBMIT" && !it.status.startsWith("needs_review") }.map { JSONObject(it.canonicalPayload).optString("occurrence_id") }.toSet()
-                val titles=if(todayResult.optString("status") in setOf("finalized","sealed")) emptyList() else
+                val titles=if(todayResult?.optString("status") in setOf("finalized","sealed") || todayResult?.isNull("first_published_at")==false) emptyList() else
                     (0 until tasks.length()).map { tasks.getJSONObject(it) }.filter {
                         it.optString("local_date")==serverDate.toString() && it.optString("status") in setOf("open","returned") && it.optString("id") !in queued
-                    }.map { it.optString("title_snapshot",it.optString("title","Pending task")) }
+                    }.map { com.petalquest.core.ui.taskDisplayCopy(it).title }
                 runtime.syncHomePendings(ownership,serverDate,titles,TeenCheckpointPolicy.homeTimes(serverDate))
             }
         }
@@ -107,9 +129,10 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
         if (from > serverDate || to < end) return // Never replace 14-day schedules using a partial UI fetch.
         if (!dashboard.has("assigned_routines")) return
         val rows = dashboard.getJSONArray("assigned_routines")
-        val snapshots = (0 until rows.length()).map { index ->
+        val snapshots = (0 until rows.length()).mapNotNull { index ->
             val row = rows.getJSONObject(index)
             check(row.getString("family_id") == membership.familyId && row.getString("teen_id") == membership.actorId)
+            if (row.optString("review_status") in setOf("submitted", "approved", "excused", "rejected")) return@mapNotNull null
             val date = LocalDate.parse(row.getString("local_date"))
             val times = row.getJSONArray("local_times")
             val days = row.getJSONArray("weekdays")
@@ -145,14 +168,13 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
             }
         }
         val plan=ParentCheckpointPlan(enabled=true,recipientUserIds=setOf(ownership.userId),
-            weekdays=DayOfWeek.values().toSet(),suppressionPolicy="after_finalization",
-            wednesdayShiftThrough=TeenCheckpointPolicy.lastSchoolDay)
+            weekdays=DayOfWeek.values().toSet(),suppressionPolicy="after_finalization")
         if(runtime.parentCheckpointPlan(ownership)!=plan) runtime.configureParentCheckpoints(ownership,plan)
         // Resolve only dates actually covered by the authoritative response, never missing/future guesses.
         val confirmed=summaries.filter { LocalDate.parse(it.getString("local_date"))>=today }.flatMap { day ->
             val date=LocalDate.parse(day.getString("local_date"))
             val finalized=day.optString("status") in setOf("finalized","sealed") || !day.isNull("first_published_at")
-            ParentCheckpointPlan.slots.map { ConfirmedParentCheckpoint(it.key,date,finalized || it.key=="morning" && (date>TeenCheckpointPolicy.lastSchoolDay || vacationOn(dashboard,date))) }
+            ParentCheckpointPlan.slots.map { ConfirmedParentCheckpoint(it.key,date,finalized) }
         }
         val covered=summaries.map { LocalDate.parse(it.getString("local_date")) }.filter { it>=today }.toSet()
         if(covered.isNotEmpty()) runtime.syncConfirmedParentCheckpoints(ownership,confirmed,covered)
@@ -170,7 +192,7 @@ class FamilyReminderBridge private constructor(private val sync: FamilySync, pri
 /** Insert into either authenticated dashboard. Settings opens in a bounded modal, avoiding nested scrolls. */
 @Composable
 fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership,
-    onRequestNotificationPermission: () -> Unit) {
+    buttonLabel: String, onRequestNotificationPermission: () -> Unit) {
     var show by remember(membership) { mutableStateOf(false) }
     val binding by bridge.ownershipChanges.collectAsState()
     var ownership by remember(bridge, membership) { mutableStateOf<ReminderOwnership?>(null) }
@@ -179,12 +201,13 @@ fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership,
     }
     val currentOwnership = ownership?.takeIf { it == binding }
     if (currentOwnership != null) {
-        TextButton(onClick = { show = true }) { Text("Local reminders") }
+        TextButton(onClick = { show = true }) { Text(buttonLabel) }
         if (show) Dialog(onDismissRequest = { show = false }) {
             Surface(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
                 Column {
                     TextButton(onClick = { show = false }) { Text("Close") }
-                    ReminderSettingsScreen(bridge.runtime, currentOwnership, onRequestNotificationPermission, Modifier.weight(1f))
+                    ReminderSettingsScreen(bridge.runtime, currentOwnership, onRequestNotificationPermission,
+                        Modifier.weight(1f), bridge::personalRemindersChanged)
                 }
             }
         }
@@ -192,9 +215,15 @@ fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership,
 }
 
 
+/** Original host callback entry point remains source compatible. */
+@Composable
+fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership, onRequestNotificationPermission: () -> Unit) {
+    Phase10ReminderPanel(bridge, membership, "Local reminders", onRequestNotificationPermission)
+}
+
 /** Host-independent permission/settings launcher. Permission is requested only after the button is tapped. */
 @Composable
-fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership) {
+fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership, buttonLabel: String = "Local reminders") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var asked by remember { mutableStateOf(false) }
@@ -204,7 +233,7 @@ fun Phase10ReminderPanel(bridge: FamilyReminderBridge, membership: Membership) {
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         scope.launch { bridge.runtime.rebuild() }
     }
-    Phase10ReminderPanel(bridge, membership) {
+    Phase10ReminderPanel(bridge, membership, buttonLabel) {
         if (Build.VERSION.SDK_INT >= 33 && !asked && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             asked = true

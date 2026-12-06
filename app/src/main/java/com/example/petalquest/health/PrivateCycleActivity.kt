@@ -1,7 +1,10 @@
 package com.example.petalquest.health
 
 import android.app.KeyguardManager
-import android.app.DatePickerDialog
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -18,7 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Image
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import com.petalquest.core.ui.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
@@ -37,6 +45,12 @@ import java.util.*
 
 /** Private journal UI; cloud access is limited to the explicit date-sharing controller. */
 class PrivateCycleActivity : ComponentActivity() {
+    companion object { const val EXTRA_OPEN_CONTROLS = "petal_cycle_controls" }
+    private var controlsRoute = false
+    private fun goToday() {
+        startActivity(Intent(this, com.example.petalquest.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("teen_ui_page", "Today"))
+        finish()
+    }
     private enum class AuthenticationPurpose { UNLOCK, CONTROL_ENROLL }
     private var authenticationPurpose = AuthenticationPurpose.UNLOCK
     private lateinit var vault: CycleVault
@@ -60,17 +74,26 @@ class PrivateCycleActivity : ComponentActivity() {
         val expected = awaitingCredential
         awaitingCredential = false
         if (expected && it.resultCode == RESULT_OK) { pendingAuth = true; if (visible) completeAuthentication() }
-        else { authenticationPurpose = AuthenticationPurpose.UNLOCK; pendingAuth = false; exportTarget = null; status = "Authentication cancelled." }
+        else { authenticationPurpose = AuthenticationPurpose.UNLOCK; pendingAuth = false; exportTarget = null; clearPendingImport(); status = "Authentication cancelled." }
     }
     private val destination = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         exportTarget = it
         if (it != null) { if (visible) authenticate() else pendingExport = true }
+    }
+    private var importTarget: Uri? = null
+    private var importReady by mutableStateOf(false)
+    private var pendingImport = false
+    private fun clearPendingImport() { importTarget = null; importReady = false; pendingImport = false }
+    private val source = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        importTarget=it
+        if(it!=null) { if(visible) authenticate() else pendingImport=true }
     }
     private var pendingExport = false
     private var externalDeparture = false
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(null)
+        controlsRoute = intent.getBooleanExtra(EXTRA_OPEN_CONTROLS, false)
         window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         vault = CycleVault.getInstance(this)
         privateView = ComposeView(this).apply { isSaveEnabled = false; importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS }
@@ -92,7 +115,7 @@ class PrivateCycleActivity : ComponentActivity() {
         sync.onInvalidated = { clearForParentWipe(it) }
         privateView.setContent { PetalQuestTheme { Surface(Modifier.fillMaxSize()) { key(epoch) { Screen() } } } }
         if (pendingAuth) completeAuthentication()
-        if (pendingExport) { pendingExport = false; authenticate() }
+        if (pendingExport) { pendingExport = false; authenticate() }; if(pendingImport) { pendingImport=false; authenticate() }
     }
     override fun onStop() {
         visible = false
@@ -101,6 +124,7 @@ class PrivateCycleActivity : ComponentActivity() {
         if (!(externalDeparture && awaitingCredential)) { authenticationPurpose = AuthenticationPurpose.UNLOCK; pendingAuth = false; awaitingCredential = false }
         authAttempt++; auth?.cancel(); auth = null
         if (exportReady || !externalDeparture) { exportTarget = null; pendingExport = false }
+        if(importReady || !externalDeparture) { importTarget=null; pendingImport=false }; importReady=false
         externalDeparture = false
         vault.lock(); unlocked = false; exportReady = false; epoch++; status = ""
         super.onStop()
@@ -108,6 +132,7 @@ class PrivateCycleActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.clear() }
     override fun onDestroy() { auth?.cancel(); vault.lock(); exportTarget = null; super.onDestroy() }
     private fun clearForParentWipe(reason: String) {
+        importTarget=null; importReady=false; pendingImport=false
         authenticationPurpose = AuthenticationPurpose.UNLOCK
         authAttempt++; auth?.cancel(); auth = null; pendingAuth = false; awaitingCredential = false
         privateView.disposeComposition(); unlocked = false; exportReady = false; exportTarget = null; pendingExport = false; epoch++
@@ -122,19 +147,19 @@ class PrivateCycleActivity : ComponentActivity() {
             try {
                 val blocked = if (controls) null else sync.beforeUnlock(replacement)
                 if (!visible) return@launch
-                if (blocked != null) { status = blocked; return@launch }
+                if (blocked != null) { clearPendingImport(); status = blocked; return@launch }
                 acceptReplacement = replacement
                 authenticationPurpose = if (controls) AuthenticationPurpose.CONTROL_ENROLL else AuthenticationPurpose.UNLOCK
                 startPhoneAuthentication()
-            } catch (_: Exception) { if (visible) status = "Device controls could not be checked. Reconnect and try again." }
+            } catch (_: Exception) { clearPendingImport(); if (visible) status = "Device controls could not be checked. Reconnect and try again." }
             finally { busy = false }
         }
     }
     private fun startPhoneAuthentication() {
         pendingAuth = false
         val manager = getSystemService(KeyguardManager::class.java)
-        if (!manager.isDeviceSecure) { status = "Set a phone screen lock PIN or password in Android Settings before using this private log."; exportTarget = null; return }
-        try { if (authenticationPurpose == AuthenticationPurpose.UNLOCK) vault.prepareKey() } catch (_: Exception) { exportTarget = null; exportReady = false; pendingExport = false; status = "Private storage is unavailable. Your phone lock or key may have changed. Set up parent device controls below, then ask a parent to clear this device’s health log."; return }
+        if (!manager.isDeviceSecure) { status = "Set a phone screen lock PIN or password in Android Settings before using this private log."; exportTarget = null; clearPendingImport(); return }
+        try { if (authenticationPurpose == AuthenticationPurpose.UNLOCK) vault.prepareKey() } catch (_: Exception) { exportTarget = null; exportReady = false; pendingExport = false; clearPendingImport(); status = "Private storage is unavailable. Your phone lock or key may have changed. Open device controls in Settings, then ask a parent to clear this device’s health log."; return }
         if (Build.VERSION.SDK_INT >= 30) {
             auth?.cancel(); auth = CancellationSignal()
             val attempt = ++authAttempt
@@ -144,12 +169,12 @@ class PrivateCycleActivity : ComponentActivity() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                         if (visible && attempt == authAttempt) { pendingAuth = true; completeAuthentication() }
                     }
-                    override fun onAuthenticationError(code: Int, message: CharSequence) { if (attempt == authAttempt) { authenticationPurpose = AuthenticationPurpose.UNLOCK; exportTarget = null; status = "Authentication cancelled or unavailable." } }
+                    override fun onAuthenticationError(code: Int, message: CharSequence) { if (attempt == authAttempt) { authenticationPurpose = AuthenticationPurpose.UNLOCK; exportTarget = null; clearPendingImport(); status = "Authentication cancelled or unavailable." } }
                 })
         } else {
             @Suppress("DEPRECATION")
             val intent = manager.createConfirmDeviceCredentialIntent("Unlock private log", "Confirm your phone screen lock")
-            if (intent != null) { awaitingCredential = true; externalDeparture = true; credential.launch(intent) } else { exportTarget = null; status = "Phone authentication unavailable." }
+            if (intent != null) { awaitingCredential = true; externalDeparture = true; credential.launch(intent) } else { exportTarget = null; clearPendingImport(); status = "Phone authentication unavailable." }
         }
     }
     private fun completeAuthentication() {
@@ -167,48 +192,140 @@ class PrivateCycleActivity : ComponentActivity() {
                 }
                 sync.unlockAuthenticated(acceptReplacement) { visible && attempt == authAttempt }
                 if (!visible || attempt != authAttempt) { vault.lock(); return@launch }
+                importReady = importTarget != null
                 exportReady = exportTarget != null
                 unlocked = true; epoch++
-            } catch (_: Exception) { vault.lock(); exportTarget = null; exportReady = false; pendingExport = false; unlocked = false; if (visible) status = "Unable to open private data. Restore its family identity, reconnect, or ask a parent to clear this device’s health log if its key is unavailable." }
+            } catch (_: Exception) { vault.lock(); exportTarget = null; exportReady = false; pendingExport = false; clearPendingImport(); unlocked = false; if (visible) status = "Unable to open private data. Restore its family identity, reconnect, or ask a parent to clear this device’s health log if its key is unavailable." }
             finally { busy = false }
         }
     }
-    @Composable private fun Screen() {
-        if (busy) { Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) { CircularProgressIndicator(); Text(busyLabel) }; return }
-        var refresh by remember { mutableIntStateOf(0) }
-        var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-        fun operation(action: () -> Unit) { try { action(); refresh++; lifecycleScope.launch { try { sync.poll() } catch (_: Exception) { if (visible) status = "Saved on this phone. Family updates will retry while this app is open." } } } catch (_: Exception) { status = "Change could not be saved. Check dates and try again." } }
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Private cycle log", style = MaterialTheme.typography.headlineMedium)
-            Text("Protected by your phone lock. Anyone with an enrolled phone biometric or phone credential can unlock. Period date ranges can be shared with parents after you enable family date sharing. Daily descriptions and notes stay on this phone. Shared check-in setup is pending: once configured, pain recorded as 7–10 can trigger a generic parent check-in with its date, without the score or other details. Parents can request irreversible deletion of this device’s health log remotely. No XP authorization. Locks when you leave.")
-            Button(onClick = { finish() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") }
-            if (deviceCode.isNotBlank()) Text("Teen device $deviceCode")
-            if (status.isNotBlank()) Text(status)
-            if (!unlocked) {
-                Button(onClick = { authenticate() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Unlock with phone lock") }
+    @Composable private fun RestorePanel(generation: Long) {
+        var passphrase by remember { mutableStateOf("") }
+        var plan by remember { mutableStateOf<CycleVault.MergePlan?>(null) }
+        var restoreIdentity by remember { mutableStateOf("") }
+        var choices by remember { mutableStateOf<Map<String,Boolean>>(emptyMap()) }
+        var belongs by remember { mutableStateOf(false) }
+        var confirmApply by remember { mutableStateOf(false) }
+        if(busy) { CircularProgressIndicator();Text(busyLabel);return }
+        Text("Restore encrypted backup",style=MaterialTheme.typography.titleLarge)
+        Text("Merge leaves unrelated local entries unchanged. Review every difference. Choosing a backup period replaces each listed conflicting local period. Restored pain entries do not trigger parent alerts. Connection is required before applying to check current access and deletion requests.")
+        if(plan==null) {
+            OutlinedTextField(passphrase,{passphrase=it},label={Text("Backup passphrase")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false),modifier=Modifier.fillMaxWidth())
+            Button(shape=MaterialTheme.shapes.medium,enabled=passphrase.length in 12..1024,onClick={
+                restoreIdentity=try { sync.restoreIdentity() } catch(_:Exception) { status="Sign in to this Teen family before importing."; return@Button }
+                val secret=passphrase.toCharArray();passphrase="";val target=importTarget
+                busy=true;busyLabel="Validating encrypted backup…"
+                lifecycleScope.launch {
+                    try {
+                        val preview=withContext(Dispatchers.IO) {
+                            check(visible && generation==vault.generation())
+                            val bytes=contentResolver.openInputStream(target?:error("No file"))?.use { input ->
+                                val output=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);var count=input.read(buffer)
+                                while(count>=0) { if(output.size()+count>4*1024*1024) error("Too large");output.write(buffer,0,count);count=input.read(buffer) };output.toByteArray()
+                            }?:error("Unavailable")
+                            try { vault.previewMerge(generation,vault.readBackup(generation,String(bytes,Charsets.UTF_8),secret)) } finally { bytes.fill(0) }
+                        }
+                        if(visible && generation==vault.generation()) plan=preview
+                    } catch(_:Exception) { if(visible) status="Backup could not be opened. Check its passphrase, format and size. No entries changed." }
+                    finally { secret.fill('\u0000');busy=false }
+                }
+            }) { Text("Open backup for review") }
+        } else {
+            val current=plan!!
+            Text("Backup: ${current.periodCount()} periods and ${current.observationCount()} daily entries. ${current.conflicts.size} conflicts.")
+            current.conflicts.forEach { conflict ->
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                    val conflictDetails=try { vault.describeConflict(generation,current,conflict) } catch(_:Exception) { listOf("Journal changed or locked. Cancel import and reopen the backup.") }
+                    conflictDetails.forEach { Text(it) }
+                    Text("Choice: ${choices[conflict]?.let { if(it) "Use backup" else "Keep local" } ?: "Unresolved"}")
+                    TextButton(onClick={choices=choices+(conflict to false)}) { Text("Keep local") }
+                    TextButton(onClick={choices=choices+(conflict to true)}) { Text("Use backup") }
+                } }
+            }
+            Row { Checkbox(belongs,{belongs=it});Text("I confirm this backup belongs to the currently signed-in Teen.") }
+            val consistent=try { vault.mergeChoicesConsistent(generation,current,choices) } catch(_:Exception) { false }
+            if(!consistent) Text("These period choices affect the same local period. Choose Keep local for all linked conflicts, or Use backup for all of them. Nothing has changed.")
+            Button(shape=MaterialTheme.shapes.medium,enabled=consistent && belongs && choices.size==current.conflicts.size,onClick={confirmApply=true}) { Text("Review merge confirmation") }
+            if(confirmApply) AlertDialog(onDismissRequest={confirmApply=false},title={Text("Apply reviewed merge?")},text={Text("Only your selected backup entries will replace conflicts. Other entries remain. This writes the merged journal once. Previously exported files remain unchanged.")},confirmButton={TextButton(onClick={
+                confirmApply=false;busy=true;busyLabel="Checking access and applying merge…"
+                lifecycleScope.launch {
+                    try { sync.applyRestore(restoreIdentity,generation,current,choices) { visible && generation==vault.generation() }; importReady=false;importTarget=null;epoch++;status="Backup merged on this phone. No restored pain alerts were sent." }
+                    catch(_:Exception) { if(visible) status="Restore was not confirmed. Reconnect and reopen the backup for fresh review. A parent deletion or identity change can cancel restore." }
+                    finally { busy=false }
+                }
+            }) { Text("Apply merge") }},dismissButton={TextButton(onClick={confirmApply=false}){Text("Cancel")}})
+        }
+        TextButton(onClick={passphrase="";plan=null;choices=emptyMap();importTarget=null;importReady=false}) { Text("Cancel import") }
+    }
+    @Composable private fun ControlsScreen() {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            PetalScreenHeader("Device controls & recovery",trailing={TextButton(onClick={goToday()}){Text("Close")}})
+            if(status.isNotBlank()) Text(status)
+
+                if (deviceCode.isNotBlank()) Text("Teen device $deviceCode")
                 Text("Parent device controls let a parent remotely delete this device’s health log. They do not open the journal or share period dates. Date sharing is enabled separately after health unlock. Phone authentication is required even if the health key is unavailable.")
-                OutlinedButton(onClick = { authenticate(controls = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set up parent device controls") }
-                OutlinedButton(onClick = { authenticate(replacement = true) }) { Text("Verify same-Teen replacement family session") }
+                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(controls = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set up parent device controls") }
+                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(replacement = true) }) { Text("Verify same-Teen replacement family session") }
                 Text("If the private key is lost after a phone lock change, existing data cannot be recovered on this device. Ask a parent to clear this device’s health log.")
-            } else {
-                val generation = vault.generation()
-                val snapshot = remember(refresh) { try { vault.snapshot() } catch (_: Exception) { null } }
-                Button(onClick = { vault.lock(); exportTarget = null; exportReady = false; pendingExport = false; unlocked = false; epoch++ }) { Text("Lock now") }
-                OutlinedButton(onClick = {
+            if(!unlocked) Button(onClick={authenticate()}) { Text("Unlock sharing controls with phone lock") }
+            val generation=vault.generation()
+                            if(unlocked) { PetalSectionCard(title="Sharing & device controls") {
+                if (deviceCode.isNotBlank()) Text("Teen device $deviceCode")
+                Text("Parents can see shared period date ranges and estimates derived from those dates. Daily descriptions and notes stay private in the app. Pain recorded today at 7–10 can send a generic check-in alert without the pain score or notes. Parents can remotely delete this device's health log.")
+                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = {
                     busyLabel = "Enabling family date sharing…"; busy = true
                     lifecycleScope.launch {
-                        try { status = sync.enroll() } catch (_: Exception) { status = "Date sharing could not be enabled. Check your Teen family session. A different Teen’s journal cannot be rebound." }
+                        try { if(visible && generation==vault.generation()) { val result=sync.enroll(); if(visible && generation==vault.generation()) status=result } } catch (_: Exception) { if(visible && generation==vault.generation()) status = "Date sharing could not be enabled. Check your Teen family session. A different Teen’s journal cannot be rebound." }
                         finally { busy = false }
                     }
                 }) { Text("Enable family date sharing and remote parent controls") }
-                Text("Record confirmed dates only. Gaps do not imply symptoms or flow. This log makes no predictions and provides no medical advice.")
+                Button(shape=MaterialTheme.shapes.medium,onClick = { vault.lock(); exportTarget = null; exportReady = false; pendingExport = false; unlocked = false; epoch++ }) { Text("Lock now") }
+                } }
+
+        }
+    }
+    @Composable private fun Screen() {
+        BackHandler { goToday() }
+        if (busy && !importReady) { Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) { CircularProgressIndicator(); Text(busyLabel) }; return }
+        if(controlsRoute) { ControlsScreen(); return }
+        if(!unlocked) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle_lock_shine),"Unlock cycle with phone lock",Modifier.size(240.dp).clickable(role=Role.Button) { authenticate() })
+                    if(status.isNotBlank()) Text(status,modifier=Modifier.padding(24.dp))
+                }
+            }
+            return
+        }
+        var refresh by remember { mutableIntStateOf(0) }
+        var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+        var section by remember { mutableStateOf("Calendar") }
+        var selected by remember { mutableStateOf(today()) }
+        LaunchedEffect(exportReady,importReady) { if(exportReady || importReady) section="Backup" }
+        fun operation(action: () -> Unit): Boolean { return try { action(); refresh++; status = "Saved on this phone."; lifecycleScope.launch { try { sync.poll() } catch (_: Exception) { if (visible) status = "Saved on this phone. Family updates will retry while this app is open." } }; true } catch (_: Exception) { status = "Change could not be saved. Check dates and overlapping periods, then try again. Your saved entries have not been replaced."; false } }
+        fun savePeriod(generation: Long, period: CycleVault.Period) {
+            if(operation { vault.savePeriod(generation, period) }) status = "Period dates saved on this phone. Open Calendar to see the recorded range."
+        }
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            PetalScreenHeader("My cycle",trailing={TextButton(onClick={goToday()}){Text("Close")}})
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+
+            run {
+                val generation = vault.generation()
+                val snapshot = remember(refresh) { try { vault.snapshot() } catch (_: Exception) { null } }
+                val forecast = snapshot?.let { snap -> runCatching { CycleForecast.calculate(snap.periods.map { CycleDates(java.time.LocalDate.parse(it.startDate), it.endDate?.let(java.time.LocalDate::parse)) }, java.time.LocalDate.parse(today())) }.getOrNull() }
+                forecast?.let { TeenCycleForecastBanner(it) }
+                if(status.isNotBlank()) PetalSectionCard { Text(status) }
+                if(importReady) { RestorePanel(generation); return@Column }
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("Calendar","Cycle Details","Backup").forEach { target -> FilterChip(selected=section==target,onClick={section=target},label={Text(target)},colors=cycleChipColors(),modifier=Modifier.heightIn(min=48.dp)) } }
                 if (exportReady) {
                     var passphrase by remember { mutableStateOf("") }
                     var repeated by remember { mutableStateOf("") }
-                    Text("Encrypt export with a separate passphrase. Keep it safe: it cannot be recovered. The destination may sync to cloud. Restore/import is planned for a future phase.")
-                    OutlinedTextField(passphrase, { passphrase = it }, label = { Text("Passphrase (at least 12 characters)") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+                    Text("Final step: create your backup passphrase", style = MaterialTheme.typography.titleLarge)
+                    Text("The file destination is selected. Enter the passphrase twice below, then tap Save encrypted export. A file chosen in the Android picker is not a completed backup until this step succeeds. Encrypt export with a separate passphrase. Keep it safe: it cannot be recovered. The destination may sync to cloud. Import merges entries after conflict review. A backup and its passphrase reveal all private notes; keep them separately.")
+                    OutlinedTextField(passphrase, { passphrase = it }, label = { Text("Passphrase (12–1024 characters)") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(repeated, { repeated = it }, label = { Text("Confirm passphrase") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
-                    Button(enabled = passphrase.length >= 12 && passphrase == repeated, onClick = {
+                    Button(shape=MaterialTheme.shapes.medium,enabled = passphrase.length in 12..1024 && passphrase == repeated, onClick = {
                         val target = exportTarget
                         val secret = passphrase.toCharArray(); passphrase = ""; repeated = ""
                         busyLabel = "Saving encrypted backup…"; busy = true; exportTarget = null; exportReady = false
@@ -228,28 +345,45 @@ class PrivateCycleActivity : ComponentActivity() {
                     }) { Text("Save encrypted export") }
                     TextButton(onClick = { passphrase = ""; repeated = ""; exportTarget = null; exportReady = false }) { Text("Cancel export") }
                 }
-                var selected by remember { mutableStateOf(today()) }
-                MonthGrid(selected, snapshot?.periods ?: emptyList(), snapshot?.observations ?: emptyList()) { selected = it }
-                PeriodEditor(today(), null) { period -> operation { vault.savePeriod(generation, period) } }
+                if(section=="Calendar") {
+                PetalSectionCard { MonthGrid(selected, snapshot?.periods ?: emptyList(), snapshot?.observations ?: emptyList(), forecast) { selected = it } }
+                snapshot?.periods?.maxByOrNull { it.startDate }?.let { period -> PetalSectionCard(title="Last recorded period") { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));Text("${period.startDate} – ${period.endDate ?: "ongoing"}") };TextButton(onClick={selected=period.startDate;section="Cycle Details"}) { Text(if(period.endDate==null) "Record period end" else "Edit period dates") } } }
+                Button(shape=MaterialTheme.shapes.medium,enabled=selected<=today(),onClick={section="Cycle Details"},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Cycle Details") }
+                }
+                if(section=="Cycle Details") {
+                val existingPeriod = snapshot?.periods?.firstOrNull { selected >= it.startDate && selected <= (it.endDate ?: today()) }
+                PetalSectionCard(title="Period dates") { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));PeriodEditor(selected, existingPeriod, snapshot?.periods.orEmpty()) { period -> savePeriod(generation, period) } }
+                PetalSectionCard { CycleDatePickerCard("Daily entry date",selected) { selected=it }; ObservationEditor(selected, snapshot?.observations?.firstOrNull { it.date == selected }) { operation { vault.saveObservation(generation, it) } } }
+                }
+                if(section=="History") {
                 Text("Period history", style = MaterialTheme.typography.titleLarge)
                 snapshot?.periods?.sortedByDescending { it.startDate }?.forEach { period ->
                     key(period.id) {
-                    Text("${period.startDate} – ${period.endDate ?: "ongoing"}")
+                    PetalSectionCard { Text("${period.startDate} – ${period.endDate ?: "ongoing"}")
                     period.endDate?.let { Text("Recorded period length: ${dayDistance(period.startDate, it) + 1} days") }
-                    PeriodEditor(period.startDate, period) { operation { vault.savePeriod(generation, it) } }
-                    OutlinedButton(onClick = { confirm = "Delete this period?" to { operation { vault.deletePeriod(generation, period.id) } } }) { Text("Delete period") }
+                    PeriodEditor(period.startDate, period, snapshot?.periods.orEmpty()) { savePeriod(generation, it) }
+                    OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Delete this period?" to { operation { vault.deletePeriod(generation, period.id) } } }) { Text("Delete period") }
+                    }
                     }
                 }
                 snapshot?.periods?.sortedBy { it.startDate }?.zipWithNext()?.forEach { (a,b) -> Text("Start-to-start interval ${a.startDate} to ${b.startDate}: ${dayDistance(a.startDate,b.startDate)} days") }
-                ObservationEditor(selected, snapshot?.observations?.firstOrNull { it.date == selected }) { operation { vault.saveObservation(generation, it) } }
                 snapshot?.observations?.sortedByDescending { it.date }?.forEach { observation ->
+                    PetalSectionCard {
                     Text("Daily entry: ${observation.date}")
                     Text(listOfNotNull(observation.flow, observation.consistency, observation.pain?.let { "Pain $it/10" }, observation.painLocation, observation.symptoms.joinToString(", "), observation.notes).filter { it.isNotBlank() }.joinToString(" · "))
-                    OutlinedButton(onClick = { selected = observation.date }) { Text("Edit this day") }
-                    OutlinedButton(onClick = { confirm = "Delete this daily entry?" to { operation { vault.deleteObservation(generation, observation.date) } } }) { Text("Delete daily entry") }
+                    OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { selected = observation.date;section="Cycle Details" }) { Text("Edit this day") }
+                    OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Delete this daily entry?" to { operation { vault.deleteObservation(generation, observation.date) } } }) { Text("Delete daily entry") }
+                    }
                 }
-                OutlinedButton(onClick = { confirm = "Export creates a passphrase-encrypted JSON backup outside this log. The destination may sync to cloud. Keep the passphrase separately; losing it makes the backup unreadable. Continue?" to { vault.lock(); unlocked = false; epoch++; externalDeparture = true; destination.launch("private-cycle-log.json") } }) { Text("Export encrypted backup") }
+                }
+                if(section=="Backup") { PetalSectionCard(title="Encrypted backups") {
+                Text("Keep a cloud copy in your chosen private folder. Store the passphrase separately. A backup and its passphrase can reveal all private notes.")
+                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Choose an encrypted backup belonging to this Teen only. The phone will lock while choosing the file, then ask for authentication. No entries change before your merge confirmation." to { vault.lock(); unlocked=false; epoch++; externalDeparture=true; source.launch(arrayOf("application/json","text/plain","application/octet-stream")) } }) { Text("Import encrypted backup") }
+                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Export has three steps: 1. Tap Continue, choose a folder and tap Save in the Android file picker. 2. Unlock the private log again when prompted. 3. Enter and confirm a new backup passphrase, then tap Save encrypted export. The passphrase fields appear after you choose the file, not in this dialog. The destination may sync to cloud. Keep the passphrase separately; it cannot be recovered." to { vault.lock(); unlocked = false; epoch++; externalDeparture = true; destination.launch("private-cycle-log.json") } }) { Text("Export encrypted backup") }
+                } }
             }
+            }
+            PetalNavigationBar(items=listOf(PetalNavItem("Today","Today",com.petalquest.core.ui.R.drawable.pq_nav_home),PetalNavItem("Quests","Quests",com.petalquest.core.ui.R.drawable.pq_nav_quest),PetalNavItem("Cycle","Cycle",com.petalquest.core.ui.R.drawable.pq_nav_cycle),PetalNavItem("Reminders","Reminders",com.petalquest.core.ui.R.drawable.pq_nav_bell),PetalNavItem("Rewards","Rewards",com.petalquest.core.ui.R.drawable.pq_nav_gift)),selectedKey="Cycle",onSelect={ target -> if(target!="Cycle") { startActivity(android.content.Intent(this@PrivateCycleActivity,com.example.petalquest.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("teen_ui_page",target));finish() } })
         }
         confirm?.let { dialog -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Confirm") }, text = { Text(dialog.first) }, confirmButton = { TextButton(onClick = { confirm = null; dialog.second() }) { Text("Continue") } }, dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }) }
     }
@@ -257,39 +391,39 @@ class PrivateCycleActivity : ComponentActivity() {
 private fun today() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("America/Costa_Rica") }.format(Date())
 private fun parsed(value: String): Date? = try { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false; timeZone = TimeZone.getTimeZone("UTC") }.let { if (value.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) it.parse(value) else null } } catch (_: Exception) { null }
 private fun dayDistance(start: String, end: String) = ((parsed(end)!!.time - parsed(start)!!.time) / 86400000).toInt()
-@Composable private fun PeriodEditor(date: String, existing: CycleVault.Period?, save: (CycleVault.Period) -> Unit) {
-    var start by remember(existing?.id) { mutableStateOf(existing?.startDate ?: date) }
-    var end by remember(existing?.id) { mutableStateOf(existing?.endDate ?: "") }
-    var choosing by remember(existing?.id) { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    Text(if (existing == null) "Add period" else "Edit period")
-    OutlinedTextField(start, {}, readOnly = true, label = { Text("Period start date") }, modifier = Modifier.fillMaxWidth())
-    OutlinedButton(onClick = { choosing = "start" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose start date") }
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Checkbox(checked = end.isBlank(), onCheckedChange = { ongoing -> if (ongoing) end = "" else choosing = "end" })
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun PeriodEditor(date: String, existing: CycleVault.Period?, periods: List<CycleVault.Period>, save: (CycleVault.Period) -> Unit) {
+    var start by remember(date, existing) { mutableStateOf(existing?.startDate ?: date) }
+    var end by remember(date, existing) { mutableStateOf(existing?.endDate ?: "") }
+    var ongoing by remember(date, existing) { mutableStateOf(existing?.endDate == null) }
+    var choosing by remember(date, existing) { mutableStateOf<String?>(null) }
+    Text(if (existing == null) "Add period" else "Edit recorded period")
+    CycleDateCard("Period start date",start) { choosing="start" }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = ongoing, onCheckedChange = { checked -> ongoing = checked; if (!checked && end.isBlank()) choosing = "end" })
         Text("Ongoing — no end date recorded")
     }
-    OutlinedTextField(end.ifBlank { "Ongoing" }, {}, readOnly = true, label = { Text("Period end date") }, modifier = Modifier.fillMaxWidth())
-    OutlinedButton(onClick = { choosing = "end" }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose end date") }
-    val valid = parsed(start) != null && start <= today() && (end.isBlank() || (parsed(end) != null && end >= start && end <= today()))
-    if (!valid) Text("Choose an end date on or after the start date, no later than today.")
-    Button(enabled = valid, onClick = { save(CycleVault.Period(existing?.id ?: UUID.randomUUID().toString(), start, end.ifBlank { null })) }) { Text("Save period") }
+    CycleDateCard("Period end date",if(ongoing) "Ongoing" else end.ifBlank { "Select date" }) { choosing="end" }
+    val datesValid = parsed(start) != null && start <= today() && (ongoing || (parsed(end) != null && end >= start && end <= today()))
+    val overlaps = datesValid && periods.any { it.id != existing?.id && start <= (it.endDate ?: today()) && it.startDate <= (if(ongoing) today() else end) }
+    if (!datesValid) Text("Choose an end date on or after the start date, no later than today, or select Ongoing.")
+    if (overlaps) Text("These dates overlap a recorded period. Select a date within that period in Calendar to edit it.")
+    Button(shape=MaterialTheme.shapes.medium,enabled = datesValid && !overlaps, onClick = { save(CycleVault.Period(existing?.id ?: UUID.randomUUID().toString(), start, if(ongoing) null else end)) }) { Text("Save period") }
+    val context=LocalContext.current
     choosing?.let { target ->
         DisposableEffect(target) {
-            val initial = if (target == "start") start else end.ifBlank { start }
-            val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = parsed(initial) ?: parsed(today())!! }
-            val dialog = DatePickerDialog(context, { _, year, month, day ->
-                val chosen = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
-                if (target == "start") start = chosen else end = chosen
-                choosing = null
-            }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH))
-            dialog.setTitle(if (target == "start") "Choose period start date" else "Choose period end date")
-            dialog.datePicker.maxDate = pickerDateMillis(today())
-            if (target == "end") parsed(start)?.let { dialog.datePicker.minDate = pickerDateMillis(start) }
-            dialog.setOnCancelListener { choosing = null }
-            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val initial=if(target=="start") start else end.ifBlank { today() }
+            val calendar=Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time=parsed(initial) ?: parsed(today())!! }
+            val dialog=android.app.DatePickerDialog(context,{ _,year,month,day ->
+                val chosen=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day)
+                if(chosen<=today() && (target!="end" || chosen>=start)) {
+                    if(target=="start") start=chosen else { end=chosen; ongoing=false }
+                }
+                choosing=null
+            },calendar.get(Calendar.YEAR),calendar.get(Calendar.MONTH),calendar.get(Calendar.DAY_OF_MONTH))
+            dialog.datePicker.maxDate=System.currentTimeMillis()
+            dialog.setOnDismissListener { choosing=null }
             dialog.show()
-            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             onDispose { dialog.dismiss() }
         }
     }
@@ -301,39 +435,71 @@ private fun dayDistance(start: String, end: String) = ((parsed(end)!!.time - par
     var location by remember(date, existing) { mutableStateOf(existing?.painLocation ?: "") }
     var symptoms by remember(date, existing) { mutableStateOf(existing?.symptoms?.joinToString(", ") ?: "") }
     var notes by remember(date, existing) { mutableStateOf(existing?.notes ?: "") }
-    Text("Optional daily entry: $date", style = MaterialTheme.typography.titleLarge)
-    Text("All fields are optional. Leaving a day unrecorded is okay. Select past dates to make corrections.")
+    Text("Optional daily entry", style = MaterialTheme.typography.titleLarge)
     Text("Flow (subjective): ${flow.ifBlank { "unrecorded" }}")
-    listOf("", "spotting", "light", "moderate", "heavy").forEach { option ->
-        TextButton(onClick = { flow = option }, modifier = Modifier.heightIn(min = 48.dp)) { Text(option.ifBlank { "Unrecorded" }) }
-    }
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("", "spotting", "light", "moderate", "heavy").forEach { option ->
+        FilterChip(selected=flow==option,onClick = { flow = option },label={ Text(option.ifBlank { "Unrecorded" }) }, colors=cycleChipColors(), modifier = Modifier.heightIn(min = 48.dp))
+    } }
     OutlinedTextField(consistency, { consistency = it }, label = { Text("Consistency (your description)") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(pain, { pain = it }, label = { Text("Pain 0–10 (optional)") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(location, { location = it }, label = { Text("Pain location") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(symptoms, { symptoms = it }, label = { Text("Symptoms (comma separated)") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
-    Button(enabled = date <= today() && (pain.isBlank() || pain.toIntOrNull() in 0..10), onClick = { save(CycleVault.Observation(date, flow.ifBlank { null }, consistency.ifBlank { null }, pain.toIntOrNull(), location.ifBlank { null }, symptoms.split(',').map { it.trim() }.filter { it.isNotBlank() }, notes.ifBlank { null })) }) { Text("Save daily entry") }
+    Button(shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.tertiary,contentColor=MaterialTheme.colorScheme.onTertiary),enabled = date <= today() && (pain.isBlank() || pain.toIntOrNull() in 0..10), onClick = { save(CycleVault.Observation(date, flow.ifBlank { null }, consistency.ifBlank { null }, pain.toIntOrNull(), location.ifBlank { null }, symptoms.split(',').map { it.trim() }.filter { it.isNotBlank() }, notes.ifBlank { null })) }) { Text("Save private entry") }
 }
-@Composable private fun MonthGrid(selected: String, periods: List<CycleVault.Period>, observations: List<CycleVault.Observation>, select: (String) -> Unit) {
+@Composable private fun MonthGrid(selected: String, periods: List<CycleVault.Period>, observations: List<CycleVault.Observation>, forecast: CycleForecastResult? = null, select: (String) -> Unit) {
     var month by remember { mutableStateOf(selected.substring(0,7)) }
-    Text("Calendar — select a daily entry day", style = MaterialTheme.typography.titleLarge)
+    Text(SimpleDateFormat("MMMM yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(parsed("$month-01")!!), style = MaterialTheme.typography.titleMedium)
     Row { TextButton(onClick = { month = shiftMonth(month,-1) }) { Text("Previous month") }; TextButton(onClick = { month = shiftMonth(month,1) }) { Text("Next month") } }
-    Text("$month · week starts Sunday")
-    Text("P = confirmed period day; • = daily entry. Ongoing periods mark only the recorded start.")
     val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = parsed("$month-01")!! }
-    val leading = cal.get(Calendar.DAY_OF_WEEK) - 1
+    val leading = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
     val count = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
-    Column(Modifier.width(336.dp)) {
-    Text("Sun   Mon   Tue   Wed   Thu   Fri   Sat")
+    Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth()) { listOf("M","T","W","T","F","S","S").forEach { day -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center) { Text(day,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) } } }
     (0 until (leading + count + 6)/7).forEach { week -> Row(Modifier.fillMaxWidth()) { (0..6).forEach { column ->
         val day = week*7+column-leading+1
-        Box(Modifier.weight(1f)) { if (day in 1..count) { val value = "$month-${day.toString().padStart(2,'0')}"; TextButton(onClick = { select(value) }, modifier = Modifier.heightIn(min=48.dp), contentPadding = PaddingValues(0.dp)) { Text((if (value == selected) "[$day]" else "$day") + (if (periods.any { value >= it.startDate && value <= (it.endDate ?: it.startDate) }) "P" else "") + (if (observations.any { it.date == value }) "•" else "")) } } }
+        Box(Modifier.weight(1f)) { if (day in 1..count) { val value = "$month-${day.toString().padStart(2,'0')}"; val recorded=periods.any { value >= it.startDate && value <= (it.endDate ?: today()) };TextButton(onClick = { select(value) }, shape=MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(recorded) if(MaterialTheme.colorScheme.background.luminance() < .5f) PetalPalette.HealthTint else MaterialTheme.colorScheme.tertiary.copy(alpha=.18f) else if(forecast?.contains(java.time.LocalDate.parse(value))==true) MaterialTheme.colorScheme.primary.copy(alpha=.10f) else androidx.compose.ui.graphics.Color.Transparent,contentColor=if(value==selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(0.dp)) { Text("$day" + (if (!recorded && forecast?.contains(java.time.LocalDate.parse(value))==true) "◦" else "") + (if (observations.any { it.date == value }) "•" else ""),style=MaterialTheme.typography.bodySmall) } } }
     } } }
-    } }
-    Text("Selected: $selected. Confirmed ranges are listed in period history below.")
+    }
 }
-private fun pickerDateMillis(date: String): Long = Calendar.getInstance().apply {
-    clear(); set(date.substring(0, 4).toInt(), date.substring(5, 7).toInt() - 1, date.substring(8, 10).toInt())
-}.timeInMillis
 private fun shiftMonth(month: String, delta: Int): String = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = parsed("$month-01")!!; add(Calendar.MONTH,delta) }.let { SimpleDateFormat("yyyy-MM", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(it.time) }
+
+@Composable private fun cycleChipColors() = FilterChipDefaults.filterChipColors(containerColor=MaterialTheme.colorScheme.surfaceVariant,labelColor=MaterialTheme.colorScheme.onSurfaceVariant,selectedContainerColor=MaterialTheme.colorScheme.tertiary,selectedLabelColor=MaterialTheme.colorScheme.onTertiary)
+@Composable private fun CycleDateCard(label: String,value: String,choose: () -> Unit) {
+    FilledTonalButton(
+        onClick = choose,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Icon(painterResource(com.example.petalquest.R.drawable.pq_cycle_date_calendar), contentDescription = null, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(value, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("›", style = MaterialTheme.typography.titleLarge)
+    }
+}
+@Composable private fun CycleDatePickerCard(label: String,value: String,select: (String) -> Unit) {
+    val context=LocalContext.current
+    var choosing by remember { mutableStateOf(false) }
+    CycleDateCard(label,value) { choosing=true }
+    if(choosing) DisposableEffect(value) {
+        val calendar=Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time=parsed(value) ?: parsed(today())!! }
+        val dialog=android.app.DatePickerDialog(context,{ _,year,month,day ->
+            val chosen=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day)
+            if(chosen<=today()) select(chosen)
+            choosing=false
+        },calendar.get(Calendar.YEAR),calendar.get(Calendar.MONTH),calendar.get(Calendar.DAY_OF_MONTH))
+        dialog.datePicker.maxDate=System.currentTimeMillis()
+        dialog.setOnDismissListener { choosing=false }
+        dialog.show()
+        onDispose { dialog.dismiss() }
+    }
+}

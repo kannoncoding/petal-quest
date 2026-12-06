@@ -14,8 +14,15 @@ fun publicSettings(environment: String): Pair<String, String> {
  return url to key
 }
 fun literal(value: String): String = groovy.json.JsonOutput.toJson(value)
-val serviceSettings = mapOf("debug" to publicSettings("development"), "release" to publicSettings("production"), "staging" to publicSettings("staging"))
+val serviceSettings = mapOf("debug" to publicSettings("development"), "trial" to publicSettings("development"), "release" to publicSettings("production"), "staging" to publicSettings("staging"))
 extra["publicServiceSettings"] = serviceSettings
+
+// Family trial keeps the existing development package IDs and Firebase projects.
+// The build is non-debuggable; release remains bound to production settings.
+val trialFirebase = rootProject.file("../Configuration/Firebase/Development/google-services.json")
+if (trialFirebase.isFile) {
+ copy { from(trialFirebase); into(project.file("src/trial")) }
+}
 
 val stagingFirebase = rootProject.file("../Configuration/Firebase/Staging/google-services.json")
 if (stagingFirebase.isFile && configurationRoot.resolve("staging.local.json").isFile) {

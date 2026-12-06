@@ -8,6 +8,7 @@ import com.petalquest.core.network.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -36,8 +37,22 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
  @Volatile private var ownershipSink: (suspend (Session?,Membership?)->Unit)?=null
  @Volatile private var reminderSnapshot:Triple<String,Membership,JSONObject>?=null
  fun setOwnershipSink(sink: suspend (Session?,Membership?)->Unit) { ownershipSink=sink }
+ @Volatile private var notificationRecoverySink:(suspend (Session,Membership)->Unit)?=null
+ fun setNotificationRecoverySink(sink:suspend (Session,Membership)->Unit) { notificationRecoverySink=sink }
  fun currentMembership(): Membership? = member
  fun currentSession(): Session? = local.sessionStore().read()
+ @Volatile private var personalReminderDrain: (suspend (Membership,suspend (JSONObject)->Unit)->Unit)?=null
+ fun setPersonalReminderDrain(drain:suspend (Membership,suspend (JSONObject)->Unit)->Unit) { personalReminderDrain=drain }
+
+ suspend fun listPersonalReminderShares(expected:Session, membership:Membership, teenId:String):JSONObject {
+  check(role=="parent" && current(expected))
+  val (s,m)=authorize()
+  check(m==membership && current(expected))
+  val result=service.rpc("list_personal_reminder_shares",s.token,
+   JSONObject().put("p_family_id",m.familyId).put("p_teen_id",teenId))
+  check(current(expected) && !endingSession && member==m)
+  return result
+ }
  fun setRoutineSink(sink: (Membership,JSONObject)->Unit) { routineSink=sink }
  /** Authoritative dashboard supplied by UI or a foreground refresh; never accepts push data. */
  fun acceptRoutineSnapshot(membership: Membership, dashboard: JSONObject) {
@@ -58,10 +73,32 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
  }
  fun parentBlockedActions(generation: String): Map<String,Int> = context.getSharedPreferences("parent-actions-$generation",Context.MODE_PRIVATE).all
   .filterKeys { it.startsWith("blocked:") }.mapValues { (it.value as? Int) ?: 400 }
+ /** Remove one rejected local retry. No service mutation and no removal of uncertain requests. */
+ suspend fun discardRejectedParentAction(expected: Session, identity: String, requestId: String): Boolean =
+  withContext(Dispatchers.IO) {
+   val prefs=context.getSharedPreferences("parent-actions-${expected.generation}",Context.MODE_PRIVATE)
+   synchronized(prefs) {
+   if(role!="parent" || endingSession || !current(expected)) return@synchronized false
+   if(prefs.getString(identity,null)!=requestId || !isRejectedParentActionStatus(prefs.getInt("blocked:$requestId",0))) return@synchronized false
+   val saved=JSONArray(prefs.getString("unresolved-actions","[]"))
+   val kept=JSONArray()
+   var removed=0
+   for(i in 0 until saved.length()) {
+    val action=saved.getJSONObject(i)
+    if(action.getString("rpc")+":"+action.getJSONObject("args").toString()==identity) removed++ else kept.put(action)
+   }
+   if(removed!=1) return@synchronized false
+   prefs.edit().putString("unresolved-actions",kept.toString()).remove(identity).remove("blocked:$requestId").commit()
+  } }
  fun bind(membership: Membership) { require(membership.active && membership.role==role); endingSession=false; member=membership; kick() }
  internal fun hint() { synchronized(this) { debounce?.cancel(); debounce=scope.launch { delay(350); signals.emit(Unit) } } }
- fun onForeground() { foreground=true; scope.launch { try { val (s,m)=authorize(); if(foreground) realtime.start(); registration.reconcile();
-  refreshReminderSnapshot(); hint(); kick() } catch(e: CancellationException) { throw e } catch (e: Exception) { realtime.close(); if(e is FamilyAccessDenied || e is FamilyServiceRejected && e.statusCode in setOf(401,403)) { FamilyPushNotifications.clear(context) { member=null }; ownershipSink?.invoke(null,null) }; hint() } } }
+ private fun notificationAccessDenied(e:Exception)=e is FamilyAccessDenied || e is FamilyServiceRejected && e.statusCode in setOf(401,403)
+ private suspend fun refreshNotificationState()=refreshNotificationsAndReminders(
+  { registration.reconcile() },{ refreshReminderSnapshot() },::notificationAccessDenied,
+  { FamilyNoticeRecovery.recover(this) },
+  { notificationRecoverySink?.let { sink->val (s,m)=authorize();sink(s,m) } })
+ fun onForeground() { foreground=true; scope.launch { try { val (s,m)=authorize(); if(foreground) realtime.start()
+  refreshNotificationState(); hint(); kick() } catch(e: CancellationException) { throw e } catch (e: Exception) { realtime.close(); if(notificationAccessDenied(e)) { FamilyPushNotifications.clear(context) { member=null }; ownershipSink?.invoke(null,null) }; hint() } } }
  fun onBackground() { foreground=false; realtime.close() }
  /** Worker/foreground refresh uses authorized facts; cached push data never supplies schedules. */
  suspend fun refreshReminderSnapshot() {
@@ -91,10 +128,10 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
   WorkManager.getInstance(context).enqueueUniqueWork("family-sync-${s.generation}",ExistingWorkPolicy.KEEP,request)
   // A bounded periodic safety pass covers an enqueue racing a running KEEP worker's final read.
-  val recovery=PeriodicWorkRequestBuilder<FamilySyncWorker>(15,TimeUnit.MINUTES).setInputData(data).addTag("family-sync")
+  val recovery=PeriodicWorkRequestBuilder<FamilySyncWorker>(30,TimeUnit.MINUTES).setInputData(data).addTag("family-sync")
    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
-  WorkManager.getInstance(context).enqueueUniquePeriodicWork("family-sync-recovery-${s.generation}",ExistingPeriodicWorkPolicy.KEEP,recovery)
+  WorkManager.getInstance(context).enqueueUniquePeriodicWork("family-sync-recovery-${s.generation}",ExistingPeriodicWorkPolicy.UPDATE,recovery)
  } }
  internal fun current(expected: Session): Boolean { val s=local.sessionStore().read(); return s!=null && s.userId==expected.userId && s.endpointId==expected.endpointId && s.generation==expected.generation }
  internal suspend fun token(expected: Session, force: Boolean=false): Session {
@@ -123,12 +160,25 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
   foreground=false; realtime.close()
   FamilyPushNotifications.clear(context) { endingSession=true; member=null;reminderSnapshot=null }
   WorkManager.getInstance(context).cancelAllWorkByTag("family-sync")
+  WorkManager.getInstance(context).cancelAllWorkByTag("family-push")
+  WorkManager.getInstance(context).cancelAllWorkByTag("parent-checkin-push")
   try { ownershipSink?.invoke(null,null); registration.unregister() } catch (_: Exception) { } finally { local.logout(); hint() }
  } }
  internal suspend fun drain(expected: Session): Boolean {
-  val (s,_)=authorize(); check(current(expected))
+  val (s,m)=authorize(); check(current(expected))
   val repository=local.family(s.userId,s.endpointId)
   var retry=false
+  if(role=="teen") try {
+   personalReminderDrain?.invoke(m) { args ->
+    val active=token(currentSession() ?: error("Signed out"))
+    check(current(expected) && !endingSession && member==m)
+    val result=service.rpc("save_personal_reminder_share",active.token,args
+     .put("p_family_id",m.familyId).put("p_teen_id",m.actorId))
+    check(current(expected) && !endingSession && member==m)
+    check(result.getString("request_id")==args.getString("p_request_id"))
+   }
+  } catch(e:CancellationException) { throw e }
+  catch(_:Exception) { retry=true }
   for(op in repository.pending()) {
    if(op.status.startsWith("needs_review")) continue
    val payload=JSONObject(op.canonicalPayload)
@@ -172,11 +222,11 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
     if(e.statusCode in 400..499 && e.statusCode !in setOf(401,408,429)) { school.edit().putBoolean("blocked",true).commit();hint() } else retry=true
    }
   }
-  registration.reconcile(); refreshReminderSnapshot(); return retry
+  return refreshNotificationState() || retry
  }
 }
 
-private class FamilyAccessDenied: IllegalStateException("Current family access is unavailable")
+internal class FamilyAccessDenied: IllegalStateException("Current family access is unavailable")
 
 class FamilySyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
  override suspend fun doWork(): Result {
@@ -188,3 +238,5 @@ class FamilySyncWorker(context: Context, params: WorkerParameters): CoroutineWor
   } catch(e: CancellationException) { throw e } catch(_: Exception) { Result.retry() }
  }
 }
+
+

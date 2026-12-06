@@ -18,6 +18,12 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.Locale
+import java.time.LocalDate
+import java.time.ZoneId
+import com.petalquest.core.ui.CycleDates
+import com.petalquest.core.ui.CycleForecast
+import com.petalquest.core.ui.CycleForecastStatus
+import kotlinx.coroutines.CancellationException
 
 /** Only installation identity, enrollment and wipe receipts are persisted here, never journal content. */
 class TeenHealthSync private constructor(context: Context) {
@@ -196,7 +202,7 @@ class TeenHealthSync private constructor(context: Context) {
         val generation = vault.generation()
         // Extract only permitted fields; do not retain daily free text across network calls.
         val (periods, checkinDates) = vault.snapshot().let { snapshot ->
-            snapshot.periods to snapshot.observations.filter { (it.pain ?: 0) >= 7 }.map { it.date }
+            snapshot.periods to snapshot.observations.filter { !it.restored && (it.pain ?: 0) >= 7 }.map { it.date }
         }
         val remote = service.periodRanges(current.token,binding.getString("family")).filter { it.installationId == state.getString("installation") }
         // Remove stale/changed ranges first: their old spans must not block the
@@ -212,6 +218,25 @@ class TeenHealthSync private constructor(context: Context) {
             check(active(current) && vault.isUnlocked && vault.generation() == generation)
             service.rpc("upsert_period_range", current.token, args(state,binding).put("p_record_id",period.id).put("p_start_date",period.startDate).put("p_end_date",period.endDate ?: JSONObject.NULL))
         }
+        // Publish the exact Teen calculation, including unavailable results. Payload stays in memory.
+        try {
+            val today = LocalDate.now(ZoneId.of("America/Costa_Rica"))
+            val result = CycleForecast.calculate(periods.map { CycleDates(LocalDate.parse(it.startDate), it.endDate?.let(LocalDate::parse)) }, today)
+            val estimated = result.status == CycleForecastStatus.ESTIMATED
+            val ongoingLimit = periods.filter { it.endDate == null }.maxByOrNull { it.startDate }?.let { LocalDate.parse(it.startDate).plusDays(14) }
+            val validThrough = if (estimated) result.windowEnd?.let { if (ongoingLimit != null && ongoingLimit < it) ongoingLimit else it } else null
+            val sources = JSONArray().also { rows -> periods.forEach { rows.put(JSONObject().put("record_id", it.id).put("start_date", it.startDate).put("end_date", it.endDate ?: JSONObject.NULL)) } }
+            check(binding.optInt("consent") == 1 && !unresolved(state) && !binding.has("next_generation") && matches(binding,current) && active(current) && vault.isUnlocked && vault.generation() == generation)
+            check(vault.snapshot().periods.map { Triple(it.id,it.startDate,it.endDate) }.sortedBy { it.first } ==
+                periods.map { Triple(it.id,it.startDate,it.endDate) }.sortedBy { it.first })
+            service.rpc("publish_teen_cycle_estimate", current.token, args(state,binding)
+                .put("p_source_periods",sources).put("p_status",result.status.name)
+                .put("p_expected_start",if(estimated) result.center?.toString() ?: JSONObject.NULL else JSONObject.NULL)
+                .put("p_expected_end",if(estimated) result.expectedPeriodEnd?.toString() ?: JSONObject.NULL else JSONObject.NULL)
+                .put("p_calculated_on",today.toString()).put("p_valid_through",validThrough?.toString() ?: JSONObject.NULL)
+                .put("p_algorithm_version","date-history-v1"))
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { /* Retry next foreground sync; check-in delivery still proceeds. */ }
         if (checkinDates.isEmpty()) return
         val policy = service.rpc("get_checkin_policy", current.token, JSONObject())
         if (!policy.optBoolean("enabled", false)) return
@@ -227,6 +252,26 @@ class TeenHealthSync private constructor(context: Context) {
             service.rpc("submit_high_pain_checkin", current.token, args(state,binding).put("p_local_date",date).put("p_event_id",eventId))
             // policy_not_configured is intentionally not represented as alert success.
         }
+    }
+    fun restoreIdentity(): String { val current=data.sessionStore().read()?:error("No family session"); return current.endpointId+"|"+current.userId+"|"+current.generation }
+    /** Serialize fresh online restore authorization with wipe handling. */
+    suspend fun applyRestore(expectedIdentity: String, token: Long, plan: CycleVault.MergePlan, choices: Map<String, Boolean>, foreground: () -> Boolean) {
+        check(restoreIdentity()==expectedIdentity)
+        poll()
+        withContext(Dispatchers.IO) { mutex.withLock {
+            val state=load(); finishLocalDeletion(state) {}
+            check(accessCheck(state,false)==null && foreground())
+            val current=session()
+            val memberships=service.memberships(current.token,current.userId).filter { it.active && it.role=="teen" }
+            val binding=state.optJSONObject("binding")
+            if(binding==null) check(memberships.size==1) else {
+                check(matches(binding,current) && !unresolved(state) && !binding.has("next_generation"))
+                check(memberships.any { it.familyId==binding.getString("family") && it.actorId==binding.getString("actor") })
+                check(service.rpc("list_pending_wipes",current.token,args(state,binding)).getJSONArray("commands").length()==0)
+            }
+            check(active(current) && foreground() && restoreIdentity()==expectedIdentity)
+            vault.applyMerge(token,plan,choices)
+        } }
     }
     suspend fun deviceCode(): String = withContext(Dispatchers.IO) { mutex.withLock { val state=load(); persist(state); code(state.getString("installation")) } }
     companion object {

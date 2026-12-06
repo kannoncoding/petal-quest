@@ -1,8 +1,13 @@
 package com.petalquest.parent
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.petalquest.core.ui.DatePickerField
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -25,28 +30,41 @@ internal fun ParentRoutineEditor(data: JSONObject,teen: String,enabled: Boolean,
  var effective by remember(teen) { mutableStateOf("") }
  var active by remember(teen) { mutableStateOf(true) }
  var error by remember(teen) { mutableStateOf("") }
+ var editorOpen by remember(teen) { mutableStateOf(false) }
+ var showExisting by remember(teen) { mutableStateOf(false) }
  fun load(row: JSONObject) {
   selected=row;title=row.optString("title","");times=row.routineValues("local_times");days=row.routineValues("weekdays")
   active=row.optBoolean("active",true);effective="";error=""
  }
- Text("Assigned routines",style=MaterialTheme.typography.titleMedium)
- Text("Routines give no points and need no approval. Times use Costa Rica local time. Sunday is 0; Saturday is 6. Changes start after today.")
+ Button(modifier=Modifier.fillMaxWidth(),enabled=enabled && data.has("assigned_routine_versions"),onClick={
+  load(JSONObject().put("routine_id",UUID.randomUUID().toString()))
+  showExisting=false
+  editorOpen=true
+ }) { Text("Add extra reminder") }
+ if(editorOpen) AlertDialog(
+  onDismissRequest={editorOpen=false},
+  title={Text("Extra reminder")},
+  confirmButton={TextButton(onClick={editorOpen=false}) { Text("Close") }},
+  text={Column(Modifier.fillMaxWidth().heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+ Text("Times use Costa Rica local time. Sunday is 0; Saturday is 6. Changes start after today.")
+ TextButton(onClick={showExisting=!showExisting}) { Text(if(showExisting) "Hide existing reminders and history" else "Show existing reminders and history") }
+ if(showExisting) {
  if(!data.has("assigned_routine_versions")) Text("Routine service upgrade required. Refresh after setup.")
  data.routineRows("assigned_routines").forEach { row -> Text("${row.optString("local_date")} · ${row.optString("title")} · ${row.routineValues("local_times")}") }
  latest.forEach { row ->
   Text("${row.optString("title")} · version ${row.optInt("version")} · effective ${row.optString("effective_from")} · ${if(row.optBoolean("active")) "Active" else "Archived"}")
-  OutlinedButton(enabled=enabled,onClick={load(row)}) { Text("Edit routine or schedule archive") }
+  OutlinedButton(enabled=enabled,onClick={load(row)}) { Text("Edit reminder or schedule archive") }
  }
  if(versions.isNotEmpty()) {
-  Text("Saved routine versions",style=MaterialTheme.typography.titleSmall)
-  versions.forEach { row -> Text("${row.optString("title")} · v${row.optInt("version")} · effective ${row.optString("effective_from")} · ${row.routineValues("local_times")} · days ${row.routineValues("weekdays")} · ${if(row.optBoolean("active")) "Active" else "Archived"} · ${author(row)} · saved ${row.optString("created_at")}") }
+  Text("Saved reminder versions",style=MaterialTheme.typography.titleSmall)
+  versions.forEach { row -> Text("${row.optString("title")} · v${row.optInt("version")} · effective ${row.optString("effective_from")} · ${row.routineValues("local_times")} · days ${row.routineValues("weekdays")} · ${if(row.optBoolean("active")) "Active" else "Archived"} · ${author(row)} · saved ${formatParentTimestamp(row.optString("created_at"))}") }
  }
- OutlinedButton(enabled=enabled && data.has("assigned_routine_versions"),onClick={load(JSONObject().put("routine_id",UUID.randomUUID().toString()))}) { Text("Add assigned routine") }
+ }
  selected?.let { row ->
-  OutlinedTextField(title,{title=it.take(200)},label={Text("Routine title")},enabled=enabled)
+  OutlinedTextField(title,{title=it.take(200)},label={Text("Reminder title")},enabled=enabled)
   OutlinedTextField(times,{times=it},label={Text("Local times HH:mm, comma separated")},enabled=enabled)
   OutlinedTextField(days,{days=it},label={Text("Weekdays 0–6, comma separated")},enabled=enabled)
-  OutlinedTextField(effective,{effective=it},label={Text("Future effective date YYYY-MM-DD")},enabled=enabled)
+  DatePickerField(effective,{effective=it},label="Future effective date (DD/MM/YYYY)",enabled=enabled)
   Row { Text("Active from effective date");Switch(active,{active=it},enabled=enabled) }
   Button(enabled=enabled,onClick={try {
    require(title.isNotBlank())
@@ -59,7 +77,9 @@ internal fun ParentRoutineEditor(data: JSONObject,teen: String,enabled: Boolean,
    require(current?.optString("id")==row.optString("id").takeIf { it.isNotEmpty() })
    propose("${if(active) "Save" else "Archive"} routine: $title · effective $effective · ${schedule.joinToString(", ")} Costa Rica · weekdays ${weekdays.joinToString(", ")}","save_assigned_routine",JSONObject().put("p_teen_id",teen).put("p_routine_id",row.getString("routine_id")).put("p_expected_version",row.opt("id") ?: JSONObject.NULL).put("p_effective_from",effective).put("p_title",title.trim()).put("p_local_times",JSONArray(schedule)).put("p_weekdays",JSONArray(weekdays)).put("p_active",active))
    error=""
+   editorOpen=false
   } catch(e: Exception) { error="Check title, times, weekdays and future date. Refresh and reselect if this version changed." }}) { Text("Review routine change") }
  }
  if(error.isNotBlank()) Text(error)
+ }})
 }
