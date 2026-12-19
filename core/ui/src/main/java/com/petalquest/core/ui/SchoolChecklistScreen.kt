@@ -101,12 +101,19 @@ fun SchoolChecklistScreen(member:Membership,teenId:String,session:Session,servic
    if(member.role=="teen" && !item.optBoolean("completed")) Button(enabled=enabled,onClick={run(syncAfter=true) { send(args(item,"complete")) }}) { Text("Submit completed reminder") }
    Column {
     TextButton(enabled=enabled && changes.isEmpty(),onClick={editing=item;title=item.getString("title");showEditor=true}) { Text(if(member.role=="parent") "Edit" else "Request edit") }
-    TextButton(enabled=enabled && changes.isEmpty(),onClick={run(syncAfter=true) { send(args(item,"remove")) }}) { Text(if(member.role=="parent") "Remove" else "Request removal") }
+    if(canDeleteReminder(member.role,"school",changes.isNotEmpty()))
+     DeleteReminderButton(item.getString("id"),item.getString("title"),canReview,member.role=="teen") {
+      run(syncAfter=true) { send(args(item,"remove")) }
+     }
    }
    changes.forEach { change ->
     Text(if(change.optString("action")=="remove") "Removal awaiting Parent approval" else "Edit awaiting Parent approval: ${change.optString("proposed_title")}")
     if(member.role=="parent") Column {
-     TextButton(enabled=canReview,onClick={run(syncAfter=true) { send(args(item,"approve",change=change)) }}) { Text("Approve change") }
+     if(change.optString("action")=="remove")
+      DeleteReminderButton(change.getString("id"),item.getString("title"),canReview,label="Approve removal") {
+       run(syncAfter=true) { send(args(item,"approve",change=change)) }
+      }
+     else TextButton(enabled=canReview,onClick={run(syncAfter=true) { send(args(item,"approve",change=change)) }}) { Text("Approve change") }
      TextButton(enabled=canReview,onClick={run(syncAfter=true) { send(args(item,"reject",change=change)) }}) { Text("Keep original") }
     }
    }

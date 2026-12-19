@@ -164,6 +164,33 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
   WorkManager.getInstance(context).cancelAllWorkByTag("parent-checkin-push")
   try { ownershipSink?.invoke(null,null); registration.unregister() } catch (_: Exception) { } finally { local.logout(); hint() }
  } }
+ suspend fun sendPendingRemoval(expected:Session):Boolean = withContext(Dispatchers.IO) {
+  var retry=false
+  val deletes=context.getSharedPreferences("reminder-deletes-${expected.generation}",Context.MODE_PRIVATE)
+  val removal=deletes.getString("pending",null)
+  if(removal!=null && !deletes.getBoolean("blocked",false)) {
+   val args=JSONObject(removal)
+   val rpc=when(args.getString("p_action")) {
+    "remove" -> "school_item_action"
+    "delete" -> "reminder_review_action"
+    else -> error("Invalid removal action")
+   }
+   try {
+    val active=token(local.sessionStore().read()!!.also { check(current(expected)) })
+    val result=service.rpc(rpc,active.token,args)
+    check(current(expected) && result.getString("request_id")==args.getString("p_request_id"))
+    synchronized(deletes) { if(deletes.getString("pending",null)==removal) check(deletes.edit().clear().commit()) }
+    hint()
+   } catch(e:FamilyServiceRejected) {
+    check(current(expected))
+    if(e.statusCode in 400..499 && e.statusCode !in setOf(401,408,429)) {
+     synchronized(deletes) { if(deletes.getString("pending",null)==removal) deletes.edit().putBoolean("blocked",true).commit() }
+     hint()
+    } else retry=true
+   }
+  }
+  retry
+ }
  internal suspend fun drain(expected: Session): Boolean {
   val (s,m)=authorize(); check(current(expected))
   val repository=local.family(s.userId,s.endpointId)
@@ -205,6 +232,7 @@ class FamilySync private constructor(val context: Context, val config: ServiceCo
    }
   }
   if(role=="parent") retry=ParentConfirmedRetries(this).drain(expected) || retry
+  retry=sendPendingRemoval(expected) || retry
   val school=context.getSharedPreferences("school-actions-${expected.generation}",Context.MODE_PRIVATE)
   val saved=school.getString("pending",null)
   if(saved!=null && !school.getBoolean("blocked",false)) {
@@ -238,5 +266,3 @@ class FamilySyncWorker(context: Context, params: WorkerParameters): CoroutineWor
   } catch(e: CancellationException) { throw e } catch(_: Exception) { Result.retry() }
  }
 }
-
-

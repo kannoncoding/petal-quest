@@ -1,5 +1,7 @@
 package com.example.petalquest
 
+import com.petalquest.core.ui.PetalCard
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,12 +58,12 @@ internal fun TeenDesignPreview() {
                     PetalActionButton("History Review",{page="History"})
                 }
                 "Quests" -> {
-                    Card(onClick={showApproved=true},modifier=Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) { Text("Today's scored quests",style=MaterialTheme.typography.titleLarge);Text("1/3",style=MaterialTheme.typography.displaySmall) } }
+                    PetalCard(onClick={showApproved=true},modifier=Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) { Text("Today's scored quests",style=MaterialTheme.typography.titleLarge);Text("1/3",style=MaterialTheme.typography.displaySmall) } }
                     TeenQuestHeading("Main Quests",TeenQuestSectionKind.Main)
-                    tasks.filterNot { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false,gradient=true) { selectedQuest=task } }
+                    tasks.filterNot { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false) { selectedQuest=task } }
                     PetalActionButton("High School Quests",{page="School"})
                     TeenQuestHeading("Secondary Quests",TeenQuestSectionKind.Secondary)
-                    tasks.filter { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false,gradient=true) { selectedQuest=task } }
+                    tasks.filter { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false) { selectedQuest=task } }
                     TeenQuestHeading("Special Achievements",TeenQuestSectionKind.Achievement)
                     listOf("Student III" to 100,"Warrior Girl" to 200,"Girl Machine" to 300).forEach { (title,xp) -> PetalSectionCard(title=title) { Text("$xp XP");PetalActionButton("Request achievement",{}) } }
                 }
@@ -83,7 +85,7 @@ internal fun TeenDesignPreview() {
                 TeenRewardsContent(fictionalRewards,remaining=3)
                 FrozenCoinsOverlay(CoinFreeze(true,4)) { _ -> PetalSectionCard(title="AVAILABLE TO SPEND") { Text("500 coins",style=MaterialTheme.typography.displayLarge);PetalCoinRankArt(500,Modifier.size(132.dp)) } }
                 listOf(Triple("Choose movie night",450L,true),Triple("Parent outing",1200L,false)).forEach { (title,price,affordable) ->
-                    FrozenCoinsOverlay(CoinFreeze(true,4)) { _ -> Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                    FrozenCoinsOverlay(CoinFreeze(true,4)) { _ -> PetalCard(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) { Text(title,style=MaterialTheme.typography.titleMedium);Text("$price coins · "+if(affordable) "Affordable" else "700 more coins to go");Text("Requests are free; Parent approval charges the saved price.") }
                     }
                 }
@@ -96,7 +98,7 @@ internal fun TeenDesignPreview() {
             else page=target
         }
     }
-    if(showApproved) AlertDialog(onDismissRequest={showApproved=false},title={Text("Approved quests")},text={Column(Modifier.verticalScroll(rememberScrollState())) { TeenQuestCard(tasks.first(),emptyList(),emptyList(),emptyList(),false,gradient=true) { selectedQuest=tasks.first() } }},confirmButton={TextButton(onClick={showApproved=false}) { Text("Done") }})
+    if(showApproved) AlertDialog(onDismissRequest={showApproved=false},title={Text("Approved quests")},text={Column(Modifier.verticalScroll(rememberScrollState())) { TeenQuestCard(tasks.first(),emptyList(),emptyList(),emptyList(),false) { selectedQuest=tasks.first() } }},confirmButton={TextButton(onClick={showApproved=false}) { Text("Done") }})
     selectedQuest?.let { task -> AlertDialog(onDismissRequest={selectedQuest=null},title={Text(taskDisplayCopy(task).title)},text={Column(Modifier.verticalScroll(rememberScrollState())) { TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false) {} }},confirmButton={TextButton(onClick={selectedQuest=null}) { Text("Close") }}) }
     if(reminderDialog) AlertDialog(onDismissRequest={reminderDialog=false},title={Text("Preview reminder")},text={Text("Fictional data for visual review.")},confirmButton={TextButton(onClick={reminderDialog=false}) { Text("Close") }})
 }
@@ -110,10 +112,10 @@ internal fun teenNavigationItems()=listOf(
 )
 
 @Composable
-internal fun TeenTodayResultCard(label:String,actualScore:Int?,earnedXp:String?,celebration:Int,imported:Boolean=false,portraitScore:Int?=actualScore,crying:Boolean=false) {
-    Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
+internal fun TeenTodayResultCard(label:String,actualScore:Int?,earnedXp:String?,celebration:Int,imported:Boolean=false,portraitScore:Int?=actualScore,crying:Boolean=false,completed:Int?=null) {
+    PetalCard(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            TeenScorePortraitHeader("YESTERDAY'S RESULT",label,portraitScore,crying)
+            TeenScorePortraitHeader("YESTERDAY'S RESULT",label,portraitScore,crying,completed)
             Text(if(actualScore==null) "Your parent will publish confirmed daily results here." else if(imported) "Recorded score $actualScore / 100 · sealed tracker history" else "Actual score $actualScore / 100 · $earnedXp XP finalized",style=MaterialTheme.typography.bodySmall)
             if(actualScore!=null) Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.background)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(actualScore.coerceIn(0,100)/100f).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary))
@@ -151,7 +153,7 @@ internal data class TodayProgress(
     val projectionAvailable:Boolean,
     val finalized:Boolean,
     val portraitScore:Int=(projected+virtualProtection).coerceIn(0,100),
-    val crying:Boolean=false
+    val crying:Boolean=false, val completed:Int?=null
 )
 
 internal fun todayProgress(data:JSONObject,pending:List<PendingOperation>,today:String):TodayProgress? {
@@ -181,14 +183,14 @@ internal fun todayProgress(data:JSONObject,pending:List<PendingOperation>,today:
     return TodayProgress(approved,(projected-approved).coerceAtLeast(0),pendingGross,projected,
         preview.optInt("virtual_remaining").coerceAtLeast(0),
         if(finalized) 0 else awaiting.count { taskId(it) in localIds && status(it) !in pendingStatuses },consistent,finalized,
-        if(finalized) teenPortraitScore(day) ?: approved else (projected+preview.optInt("virtual_remaining").coerceIn(0,100)).coerceIn(0,100),failedAttitude(day))
+        if(finalized) teenPortraitScore(day) ?: approved else (projected+preview.optInt("virtual_remaining").coerceIn(0,100)).coerceIn(0,100),failedAttitude(day),com.petalquest.core.ui.mainQuestCount(data,today,!finalized,localIds))
 }
 
 @Composable
 internal fun TeenTodayProgressCard(progress:TodayProgress?,savedView:Boolean) {
-    Card(modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
+    PetalCard(modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        TeenScorePortraitHeader(if(progress?.finalized==true) "TODAY'S PUBLISHED RESULT" else "TODAY'S PROGRESS",progress?.let { "Today's score: ${it.portraitScore}/100" },progress?.portraitScore,progress?.crying==true)
+        TeenScorePortraitHeader(if(progress?.finalized==true) "TODAY'S PUBLISHED RESULT" else "TODAY'S PROGRESS",progress?.let { "Today's score: ${it.portraitScore}/100" },progress?.portraitScore,progress?.crying==true,progress?.completed)
         if(progress==null) {
             Text("Connect once to load today's confirmed score inputs.")
         } else {
@@ -214,14 +216,14 @@ internal fun TeenTodayProgressCard(progress:TodayProgress?,savedView:Boolean) {
 }
 
 @Composable
-private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,crying:Boolean=false) {
+private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,crying:Boolean=false,completed:Int?=null) {
     val fontScale=LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if(fontScale>=1.3f || maxWidth<480.dp) {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(eyebrow,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                 title?.let { Text(it,style=MaterialTheme.typography.titleMedium) }
-                TeenGirlSprite(score,Modifier.fillMaxWidth().height(280.dp),crying)
+                TeenGirlSprite(score,Modifier.fillMaxWidth().height(280.dp),crying,completed)
             }
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -229,7 +231,7 @@ private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,cryi
                     Text(eyebrow,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                     title?.let { Text(it,style=MaterialTheme.typography.titleMedium) }
                 }
-                TeenGirlSprite(score,Modifier.width(190.dp).height(285.dp),crying)
+                TeenGirlSprite(score,Modifier.width(190.dp).height(285.dp),crying,completed)
             }
         }
     }

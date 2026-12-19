@@ -1,4 +1,8 @@
 package com.petalquest.parent
+
+import androidx.compose.ui.draw.clip
+
+import com.petalquest.core.ui.PetalCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -196,7 +200,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  }
  fun outcomeTitle(row: JSONObject): String { val catalogue=dashboard.optJSONObject("outcome_catalogue");val items=(catalogue?.rows("cash").orEmpty()+catalogue?.rows("privileges").orEmpty()+dashboard.rows("achievements"));return row.optJSONObject("catalogue_snapshot")?.words("title","")?.takeIf { it.isNotBlank() } ?: items.firstOrNull { it.words("id")==row.words("outcome_key") }?.words("title", "Family outcome") ?: "Family outcome" }
  val primarySection=when(section) { "Overview","History","Adjust" -> "Overview";"Rewards" -> "Rewards";"Review" -> "Review";"Edit","School" -> "Edit";else -> "Access" }
- val title=when(section) { "Overview"->"Family overview";"Review"->"Review completion";"Edit"->"Reminders";"Rules"->"Daily duties & rules";"Access"->"Family";"Settings"->"Family Settings";"MonthStats"->"Month to Date Stats";"Account"->"Manage family connection";"Health"->"Health & care";"History"->"Results & history";"Rewards"->"Family rewards";"Adjust"->"Adjustments & reflection";"School"->"School checklist";"Vacation"->"Vacation schedule";else->"Family settings" }
+ val title=when(section) { "Overview"->"Family overview";"Review"->"Review completion";"Edit"->"Reminders";"Rules"->"Daily duties & rules";"Access"->"Family";"Adventure"->"Adventure Levels";"Settings"->"Family Settings";"MonthStats"->"Month to Date Stats";"Account"->"Manage family connection";"Health"->"Health & care";"History"->"Results & history";"Rewards"->"Family rewards";"Adjust"->"Adjustments & reflection";"School"->"School checklist";"Vacation"->"Vacation schedule";else->"Family settings" }
  val summary=dashboard.rows("day_summaries").firstOrNull { it.words("local_date")==date }
  val preview=summary?.optJSONObject("preview")
  val actual=if(summary?.words("status")=="pending") preview?.optInt("actual_score",0) ?: 0 else summary?.optInt("actual_score",0) ?: 0
@@ -211,7 +215,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  val projected=if(finalized || !projectionAvailable) actual else (approvedGross+pendingPoints-deductions).coerceIn(0,100)
  val awaiting=tasks.filter { task -> task.words("status") in setOf("pending","submitted","pending_review") && task.words("submission_id","").isNotBlank() && dashboard.rows("occurrence_corrections").none { it.words("occurrence_id")==task.words("id") } }
  val teenLabel=dashboard.rows("actors").firstOrNull { it.words("actor_id",it.words("id",""))==selectedTeen }?.let { it.words("display_name",it.words("name","Natalie")) } ?: "Natalie"
- androidx.activity.compose.BackHandler(enabled=section!="Overview") { section="Overview" }
+ androidx.activity.compose.BackHandler(enabled=section!="Overview") { section=if(section=="Adventure") "Access" else "Overview" }
  Scaffold(bottomBar={ ParentRewardsNavigation(listOf(
   PetalNavItem("Overview","Home",UiR.drawable.pq_nav_home),PetalNavItem("Review","Review",UiR.drawable.pq_nav_check),
   PetalNavItem("Rewards","Rewards",UiR.drawable.pq_nav_gift),PetalNavItem("Edit","Reminders",UiR.drawable.pq_nav_quest),PetalNavItem("Access","Family",UiR.drawable.pq_nav_people)
@@ -250,7 +254,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   PetalSectionCard {
    ParentIdentityHeader("Natalie")
    Text("Actual score $actual / 100 · "+(if(summary?.words("status")=="pending" || summary==null) "not finalized" else "${summary.words("earned_xp","0")} XP finalized"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-   ParentDailyProgress(projected,if(finalized && summary!=null && !summary.isNull("protected_score")) summary.optInt("protected_score") else parentPortraitScore(projected,preview?.optInt("virtual_remaining") ?: 0),com.petalquest.core.ui.failedAttitude(summary))
+   ParentDailyProgress(projected,if(finalized && summary!=null && !summary.isNull("protected_score")) summary.optInt("protected_score") else parentPortraitScore(projected,preview?.optInt("virtual_remaining") ?: 0),com.petalquest.core.ui.failedAttitude(summary),mainQuestCount(dashboard,date,!finalized))
    if(!finalized) {
     Text("$pendingPoints duty points awaiting review",style=MaterialTheme.typography.bodySmall)
     Text(if(projectionAvailable) "Projected actual score: $projected / 100 if all pending duties are approved." else "Refresh to confirm the score inputs before showing a projection.",style=MaterialTheme.typography.bodySmall)
@@ -265,7 +269,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   ParentPrimaryAction("Results & history") { period="Day";section="History" }
   ParentPrimaryAction("Adjustments & reflection") { section="Adjust" }
  }
- if(section in listOf("History","Adjust")) ParentSelectedDateCard(date,!busy && waitingForConfirmation.isEmpty()) { date=it;period="Day" }
+ if(section=="Adjust") ParentSelectedDateCard(date,!busy && waitingForConfirmation.isEmpty()) { date=it;period="Day" }
  if(dashboard.rows("actors").count { it.words("role")=="teen" }>1) {
   dashboard.rows("actors").filter { it.words("role")=="teen" }.forEachIndexed { index,row ->
    FilterChip(selected=selectedTeen==row.words("actor_id",row.words("id","")),enabled=!busy && waitingForConfirmation.isEmpty(),onClick={teen=row.words("actor_id",row.words("id",""))},label={Text("Teen ${index+1}")})
@@ -300,6 +304,11 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   }
  }
  if(section=="Health") ParentHealthControls(service,member.familyId,selectedTeen,session.generation,token,!busy, { localData.sessionStore().read()?.generation==session.generation },monthHistoryRefresh)
+ if(section=="Adventure") key(session.generation,member.familyId,selectedTeen) {
+  ParentAdventureLevels(service,member.familyId,selectedTeen,teenLabel,token,monthHistoryRefresh,enabled) {
+   localData.sessionStore().read()?.generation==session.generation
+  }
+ }
  if(section=="MonthStats") ParentMonthStatsScreen(service,member.familyId,selectedTeen,session.generation,token,monthHistoryRefresh) { localData.sessionStore().read()?.generation==session.generation }
  if(section=="School") PetalSectionCard { com.petalquest.core.ui.SchoolChecklistScreen(member,selectedTeen,session,service,token) }
  if(section=="Vacation") PetalSectionCard { com.petalquest.core.ui.VacationModeControls(dashboard,enabled,service,token,::propose) }
@@ -354,7 +363,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   reviewTasks.forEach { row ->
    when {
     pending.any { it.words("id")==row.words("id") } -> {
-   PetalSectionCard(modifier=Modifier.clickable(enabled=enabled) { selectedReviewId=row.words("id");taskDecisionNote="" },gradient=PetalCardGradient.ParentReview) {
+   PetalSectionCard(modifier=Modifier.clickable(enabled=enabled) { selectedReviewId=row.words("id");taskDecisionNote="" }) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.Top) {
      PetalStatusBadge("Awaiting parent review",PetalStatusTone.Pending)
      ParentReviewAttentionBadge()
@@ -372,7 +381,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
     val originalDay=row.words("local_date")
     val result=resultFor(row)
     val available=canCorrect(row,result)
-    PetalSectionCard(gradient=PetalCardGradient.ParentReview) {
+    PetalSectionCard() {
      Text(taskDisplayCopy(row).title,style=MaterialTheme.typography.titleMedium);TaskDescriptionList(taskDisplayCopy(row).description)
      Text("$originalDay · ${row.words("points_snapshot",row.words("points"))} score points",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
      PetalStatusBadge(if(available) "Not submitted" else "Unavailable for decision",PetalStatusTone.Pending)
@@ -392,7 +401,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
      }
     }
     }
-    else -> { ParentTaskCard(taskDisplayCopy(row).title,"${row.words("local_date")} · ${formatParentTimestamp(correction(row)?.words("created_at","") ?: row.words("reviewed_at",""))}",correction(row)?.words("outcome") ?: row.words("status"),"${row.words("points_snapshot",row.words("points"))} score points",UiR.drawable.pq_learning,optional=isOptionalTask(row),description=taskDisplayCopy(row).description,decisionNote=correction(row)?.words("reason","") ?: row.words("review_note",""),gradient=PetalCardGradient.ParentReview) }
+    else -> { ParentTaskCard(taskDisplayCopy(row).title,"${row.words("local_date")} · ${formatParentTimestamp(correction(row)?.words("created_at","") ?: row.words("reviewed_at",""))}",correction(row)?.words("outcome") ?: row.words("status"),"${row.words("points_snapshot",row.words("points"))} score points",UiR.drawable.pq_learning,optional=isOptionalTask(row),description=taskDisplayCopy(row).description,decisionNote=correction(row)?.words("reason","") ?: row.words("review_note","")) }
    }
   }
   if(tasks.any { it.words("status") !in setOf("pending","submitted","pending_review","open") || correction(it)!=null }) {
@@ -424,53 +433,63 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  }
  if(section=="Adjust") Column(verticalArrangement=Arrangement.spacedBy(16.dp)) { ParentAdjustments(dashboard,date,selectedTeen,enabled) { title,rpc,args -> propose(title,rpc,args) } }
  if(section=="History") {
-  Text("Published results, score details and the family decision record. This history explains how daily results were recorded.",style=MaterialTheme.typography.bodyMedium)
-  val trackerDays=dashboard.rows("tracker_history")
-  if(trackerDays.isNotEmpty()) {
-   Text("Imported tracker history",style=MaterialTheme.typography.titleMedium)
-   TrackerHistoryCards(trackerDays)
+  val tracker=dashboard.rows("tracker_history").firstOrNull { it.words("local_date")==date }
+  val day=dashboard.rows("day_summaries").firstOrNull { it.words("local_date")==date }
+  val pending=day?.words("status")=="pending"
+  val result=if(pending) day?.optJSONObject("preview") else day
+  val total=if(tracker!=null) tracker.historyField("recorded_score") else result?.historyField("protected_score")
+  ParentSelectedDateCard(date,!busy && waitingForConfirmation.isEmpty(),historyDate(date),{
+   total?.let { Text("Total Points of the Day: $it",style=MaterialTheme.typography.titleMedium) }
+   when {
+    tracker!=null -> total?.toIntOrNull()?.let { Text(trackerPerformanceLabel(it)) }
+    pending -> Text("Not finalized · result awaiting publication")
+    day!=null -> listOfNotNull(day.historyField("performance_icon"),day.historyField("performance_label"))
+     .joinToString(" ").takeIf { it.isNotEmpty() }?.let { Text(it) }
+   }
+   (tracker ?: day)?.historyField("effective_seal_at")?.let(::historySeal)?.let { Text("Seals on $it") }
+  }) { date=it;period="Day" }
+  if(tracker!=null) {
+   val ordered=tracker.rows("tasks").withIndex().sortedBy { it.value.optInt("order",it.index) }.map { it.value }
+   val recorded=optionalTasksLast(ordered,historical=true)
+   if(!tracker.optBoolean("task_details_available") || recorded.isEmpty()) Text("Task details unavailable for this imported score.")
+   else recorded.forEach { task ->
+    val completed=task.historyField("completed")?.toBooleanStrictOrNull()
+    HistoryQuest(task.historyField("title"),task.historyField("points"),
+     completed?.let { if(it) "Completed in tracker" else "Not completed / failed" },
+     task.historyField("review_note"),if(completed==true) PetalStatusTone.Success else PetalStatusTone.Rejected)
+   }
+  } else tasks.filter { it.words("local_date")==date }.forEach { row ->
+   val decision=correction(row)?.historyField("outcome") ?: row.historyField("status")
+   HistoryQuest(historyValue(taskDisplayCopy(row).title),row.historyField("points_snapshot") ?: row.historyField("points"),
+    decision,row.historyField("review_note"),petalStatusTone(decision.orEmpty()))
   }
-  dashboard.rows("day_summaries").forEach { row ->
-   PetalSectionCard {
-   Icon(painterResource(UiR.drawable.pq_spark),null,Modifier.size(24.dp))
-   Text("${row.words("local_date")} · ${row.words("status")}",style=MaterialTheme.typography.titleMedium)
-   if(row.words("status")=="pending") {
-    Text("Not finalized · result awaiting publication")
-    row.optJSONObject("preview")?.let { preview ->
-     Text("Service preview: actual ${preview.words("actual_score")} · Today's Total Points ${preview.words("protected_score")} · expected XP ${preview.words("earned_xp")} · expected coins ${preview.words("coins_earned")}")
-     Text("Remaining virtual ${preview.words("virtual_remaining")} · deduction points ${preview.words("deduction_points","0")} · approved bonus points before deductions ${preview.words("converted_points","0")}")
+  var audit by remember(date,selectedTeen) { mutableStateOf(false) }
+  if(listOf("occurrence_corrections","bonus_activities","reflection_notes","review_history","deductions","wallet_events","parent_actions","day_appeals").any { dashboard.rows(it).isNotEmpty() }) {
+   TextButton(onClick={audit=!audit}) { Text(if(audit) "Hide activity and decisions" else "Show activity and decisions") }
+  }
+  if(audit) {
+   if(dashboard.rows("occurrence_corrections").isNotEmpty() || dashboard.rows("bonus_activities").isNotEmpty() || dashboard.rows("reflection_notes").isNotEmpty()) ParentHistoryHeading("Corrections and bonus history","Corrections record updated duty decisions. Bonus history records extra activities, and reflections preserve Parent notes for this day.")
+   dashboard.rows("occurrence_corrections").forEach { row ->
+    PetalSectionCard {
+    val task=dashboard.rows("tasks").firstOrNull { it.words("id")==row.words("occurrence_id") }
+    val decisionColor=petalStatusColor(petalStatusTone(row.words("outcome")))
+    Text("${task?.words("local_date",date) ?: date} · ${task?.let { taskDisplayCopy(it,true).title } ?: "Duty"} · ${row.words("outcome")} · ${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at"))}",color=decisionColor)
+    Text(row.words("reason","No reason recorded"),color=decisionColor)
     }
-   } else {
-    Text("Actual ${row.words("actual_score")} · virtual ${row.words("virtual_remaining","0")} · Today's Total Points ${row.words("protected_score")}")
-    Text("Earned XP ${row.words("earned_xp")} · coins ${row.words("coins_earned")} · approved bonus points before deductions ${row.words("converted_points","0")}")
-    Text(row.words("performance_icon","")+" "+row.words("performance_label",""))
    }
-   if(com.petalquest.core.ui.failedAttitude(row)) com.petalquest.core.ui.CryingGirl(Modifier.fillMaxWidth().height(200.dp))
-   Text("Published ${formatParentTimestamp(row.words("first_published_at"))} · seals ${formatParentTimestamp(row.words("effective_seal_at"))} · revision ${row.words("revision")}")
+   dashboard.rows("bonus_activities").forEach { row -> PetalSectionCard { Text("${row.words("description")} · ${row.words("status")} · ${row.words("points_snapshot")} points") } }
+   dashboard.rows("reflection_notes").forEach { row -> PetalSectionCard { Text("Parent reflection · ${row.words("local_date")}");Text(row.words("text","")) } }
+   if(dashboard.rows("review_history").isNotEmpty()) ParentHistoryHeading("Review audit","The review audit records who reviewed each submission, when they reviewed it, and the saved decision and note.")
+   dashboard.rows("review_history").forEach { row -> PetalSectionCard { Text("${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at",row.words("reviewed_at")))} · ${row.words("outcome",row.words("status"))} · ${row.words("review_note",row.words("note","No note"))}",color=petalStatusColor(petalStatusTone(row.words("outcome",row.words("status"))))) } }
+   if(dashboard.rows("deductions").isNotEmpty()) ParentHistoryHeading("Deductions","Deductions record the point adjustments saved for the selected day.")
+   dashboard.rows("deductions").forEach { row -> PetalSectionCard { Text("${row.words("local_date")} · ${row.words("points",row.words("magnitude"))} points · ${formatParentTimestamp(row.words("created_at"))}") } }
+   if(dashboard.rows("wallet_events").isNotEmpty()) ParentHistoryHeading("Wallet history","Wallet history records changes to earned XP and coins.")
+   dashboard.rows("wallet_events").forEach { row -> PetalSectionCard { Text("${formatParentTimestamp(row.words("local_date",row.words("created_at")))} · XP ${row.words("earned_xp_delta","0")} · coins ${row.words("coin_delta","0")}") } }
+   if(dashboard.rows("parent_actions").isNotEmpty()) ParentHistoryHeading("Parent decisions","Parent decisions preserve the deciding Parent, time, outcome and note.")
+   dashboard.rows("parent_actions").forEach { row -> PetalSectionCard { Text("${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at"))} · ${row.words("outcome")} · ${row.words("note","No note")}") } }
+   if(dashboard.rows("day_appeals").isNotEmpty()) ParentHistoryHeading("Result appeals","Result appeals preserve requests to reconsider a daily result and their current status.")
+   dashboard.rows("day_appeals").forEach { row -> PetalSectionCard { Text("${row.words("local_date")} · ${row.words("status")} · ${row.words("reason")}") } }
   }
-  }
-  tasks.forEach { row -> PetalSectionCard { val decision=correction(row)?.words("outcome") ?: row.words("status");val decisionColor=petalStatusColor(petalStatusTone(decision));if(isOptionalTask(row)) PetalOptionalBadge();Text("${row.words("local_date")} · ${taskDisplayCopy(row).title} · ${row.words("points_snapshot",row.words("points"))} points · $decision",color=decisionColor);Text(formatParentTimestamp(row.words("reviewed_at","")),color=decisionColor);Text(versionLabel(row.words("rule_version_id")));Text("Review note: ${row.words("review_note","None")}",color=decisionColor) } }
-  if(dashboard.rows("occurrence_corrections").isNotEmpty() || dashboard.rows("bonus_activities").isNotEmpty() || dashboard.rows("reflection_notes").isNotEmpty()) ParentHistoryHeading("Corrections and bonus history","Corrections record updated duty decisions. Bonus history records extra activities, and reflections preserve Parent notes for this day.")
-  dashboard.rows("occurrence_corrections").forEach { row ->
-   PetalSectionCard {
-   val task=dashboard.rows("tasks").firstOrNull { it.words("id")==row.words("occurrence_id") }
-   val decisionColor=petalStatusColor(petalStatusTone(row.words("outcome")))
-   Text("${task?.words("local_date",date) ?: date} · ${task?.let { taskDisplayCopy(it,true).title } ?: "Duty"} · ${row.words("outcome")} · ${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at"))}",color=decisionColor)
-   Text(row.words("reason","No reason recorded"),color=decisionColor)
-   }
-  }
-  dashboard.rows("bonus_activities").forEach { row -> PetalSectionCard { Text("${row.words("description")} · ${row.words("status")} · ${row.words("points_snapshot")} points") } }
-  dashboard.rows("reflection_notes").forEach { row -> PetalSectionCard { Text("Parent reflection · ${row.words("local_date")}");Text(row.words("text","")) } }
-  if(dashboard.rows("review_history").isNotEmpty()) ParentHistoryHeading("Review audit","The review audit records who reviewed each submission, when they reviewed it, and the saved decision and note.")
-  dashboard.rows("review_history").forEach { row -> PetalSectionCard { Text("${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at",row.words("reviewed_at")))} · ${row.words("outcome",row.words("status"))} · ${row.words("review_note",row.words("note","No note"))}",color=petalStatusColor(petalStatusTone(row.words("outcome",row.words("status"))))) } }
-  if(dashboard.rows("deductions").isNotEmpty()) ParentHistoryHeading("Deductions","Deductions record the point adjustments saved for the selected day.")
-  dashboard.rows("deductions").forEach { row -> PetalSectionCard { Text("${row.words("local_date")} · ${row.words("points",row.words("magnitude"))} points · ${formatParentTimestamp(row.words("created_at"))}") } }
-  if(dashboard.rows("wallet_events").isNotEmpty()) ParentHistoryHeading("Wallet history","Wallet history records changes to earned XP and coins.")
-  dashboard.rows("wallet_events").forEach { row -> PetalSectionCard { Text("${formatParentTimestamp(row.words("local_date",row.words("created_at")))} · XP ${row.words("earned_xp_delta","0")} · coins ${row.words("coin_delta","0")}") } }
-  if(dashboard.rows("parent_actions").isNotEmpty()) ParentHistoryHeading("Parent decisions","Parent decisions preserve the deciding Parent, time, outcome and note.")
-  dashboard.rows("parent_actions").forEach { row -> PetalSectionCard { Text("${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at"))} · ${row.words("outcome")} · ${row.words("note","No note")}") } }
-  if(dashboard.rows("day_appeals").isNotEmpty()) ParentHistoryHeading("Result appeals","Result appeals preserve requests to reconsider a daily result and their current status.")
-  dashboard.rows("day_appeals").forEach { row -> PetalSectionCard { Text("${row.words("local_date")} · ${row.words("status")} · ${row.words("reason")}") } }
  }
  if(section=="Edit") {
   DatePickerField(date,{date=it},"Reminder date",enabled=!busy && waitingForConfirmation.isEmpty())
@@ -489,6 +508,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   if(dutyTab=="Edit rules") PetalSectionCard { ParentCatalogueEditor(dashboard,enabled) { title,rpc,args -> propose(title,rpc,args.put("p_family_id",member.familyId)) } }
  }
  if(section=="Access") {
+  ParentPrimaryAction("Adventure Levels") { section="Adventure" }
   ParentPrimaryAction("Family Settings") { section="Settings" }
   ParentPrimaryAction("Month to Date Stats") { section="MonthStats" }
   ParentPrimaryAction("Health & Care") { section="Health" }
@@ -704,10 +724,8 @@ internal fun ParentMetric(value: String,label: String,modifier: Modifier=Modifie
  }
 }
 @Composable
-internal fun ParentDailyProgress(actual: Int,portraitScore: Int = actual,crying:Boolean=false) {
- val artwork=intArrayOf(R.drawable.pq_girl_idle,R.drawable.pq_girl_stage_01,R.drawable.pq_girl_stage_02,R.drawable.pq_girl_stage_03,R.drawable.pq_girl_stage_04,R.drawable.pq_girl_stage_05,R.drawable.pq_girl_stage_06,R.drawable.pq_girl_stage_07,R.drawable.pq_girl_stage_08,R.drawable.pq_girl_stage_09,R.drawable.pq_girl_stage_10)
- val stage=portraitScore.coerceIn(0,100)/10
- Box(Modifier.fillMaxWidth().height(280.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(32.dp)),contentAlignment=Alignment.Center) { if(crying) com.petalquest.core.ui.CryingGirl(Modifier.fillMaxSize().padding(12.dp)) else Image(painterResource(artwork[stage]),"Daily growth stage $stage of 10",Modifier.fillMaxSize().padding(12.dp),contentScale=ContentScale.Fit) }
+internal fun ParentDailyProgress(actual: Int,portraitScore: Int = actual,crying:Boolean=false,completed:Int?=null) {
+ Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.primaryContainer).petalCardGradient(),contentAlignment=Alignment.Center) { NatalieSprite(portraitScore,completed,crying,Modifier.fillMaxSize().padding(12.dp)) }
  Box(Modifier.fillMaxWidth().height(24.dp),contentAlignment=Alignment.CenterStart) {
   Box(Modifier.fillMaxWidth().height(12.dp).background(MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)))
   Box(Modifier.fillMaxWidth(actual.coerceIn(0,100)/100f).height(12.dp).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(4.dp)))
@@ -719,8 +737,8 @@ internal fun ParentPrimaryAction(label: String,onClick: () -> Unit) {
  PetalActionButton(text=label,onClick=onClick,modifier=Modifier.fillMaxWidth())
 }
 @Composable
-internal fun ParentTaskCard(title: String,metadata: String,status: String,points: String,icon: Int,optional: Boolean = false,decisionNote: String? = null,requiresReview: Boolean = false,description: List<String> = emptyList(),gradient: PetalCardGradient? = null,onClick: (() -> Unit)? = null) {
- PetalSectionCard(modifier=if(onClick!=null) Modifier.clickable(onClick=onClick) else Modifier,gradient=gradient) {
+internal fun ParentTaskCard(title: String,metadata: String,status: String,points: String,icon: Int,optional: Boolean = false,decisionNote: String? = null,requiresReview: Boolean = false,description: List<String> = emptyList(),onClick: (() -> Unit)? = null) {
+ PetalSectionCard(modifier=if(onClick!=null) Modifier.clickable(onClick=onClick) else Modifier) {
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
    Icon(painterResource(icon),null,Modifier.size(24.dp),tint=MaterialTheme.colorScheme.onSurface)
    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -745,12 +763,26 @@ internal fun ParentReviewAttentionBadge() {
 }
 @Composable
 internal fun parentReviewOutcomeColors(outcome: String): ButtonColors {
+ if(usesCustomPalette()) {
+  val dark = LocalPetalDarkTheme.current
+  val (fill, label) = when(outcome) {
+   "returned" -> petalStatusColor(PetalStatusTone.Returned) to if(dark) Color(0xFFECD2BA) else Color(0xFF673D16)
+   "excused" -> MaterialTheme.colorScheme.tertiary to if(dark) Color(0xFFFFD4E3) else Color(0xFF6F2B4A)
+   "rejected" -> petalStatusColor(PetalStatusTone.Rejected) to if(dark) Color(0xFFE8C9C7) else Color(0xFF69312F)
+   else -> return ButtonDefaults.buttonColors(
+    containerColor=if(dark) PetalPalette.Parent else Color(0xFF176147),
+    contentColor=if(dark) PetalPalette.Background else Color.White
+   )
+  }
+  return ButtonDefaults.buttonColors(containerColor=fill.copy(alpha=.18f),contentColor=label,
+   disabledContainerColor=fill.copy(alpha=.10f),disabledContentColor=fill.copy(alpha=.65f))
+ }
  val tint=when(outcome) {
   "returned" -> petalStatusColor(PetalStatusTone.Returned)
   "excused" -> MaterialTheme.colorScheme.tertiary
   else -> return parentReviewDecisionColors(outcome=="rejected")
  }
- val labelColor=if(outcome=="returned" && MaterialTheme.colorScheme.background!=PetalPalette.Background) Color(0xFF824D1C) else tint
+ val labelColor=if(outcome=="returned" && !LocalPetalDarkTheme.current) Color(0xFF824D1C) else tint
  return ButtonDefaults.buttonColors(containerColor=tint.copy(alpha=0.18f),contentColor=labelColor,disabledContainerColor=tint.copy(alpha=0.10f),disabledContentColor=tint.copy(alpha=0.65f))
 }
 @Composable
@@ -970,7 +1002,7 @@ internal fun ParentPublicationMetrics(publicationPreview: JSONObject) {
    ).chunked(2).forEach { metrics ->
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
      metrics.forEach { (label,value,tint) ->
-      Card(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f))) {
+      PetalCard(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f))) {
        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Text(label,style=MaterialTheme.typography.labelMedium,color=tint)
         Text(value,style=MaterialTheme.typography.headlineSmall,color=tint)
@@ -985,7 +1017,7 @@ internal fun ParentPublicationMetrics(publicationPreview: JSONObject) {
 @Composable
 private fun ParentHistoryHeading(title:String,explanation:String) {
  var showExplanation by remember { mutableStateOf(false) }
- Card(Modifier.fillMaxWidth().heightIn(min=56.dp).clickable(onClickLabel="About $title") { showExplanation=true }) {
+ PetalCard(Modifier.fillMaxWidth().heightIn(min=56.dp).clickable(onClickLabel="About $title") { showExplanation=true }) {
   Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
    Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
    Text("ⓘ",style=MaterialTheme.typography.titleMedium)

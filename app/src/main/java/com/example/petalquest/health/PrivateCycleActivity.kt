@@ -1,5 +1,7 @@
 package com.example.petalquest.health
 
+import com.petalquest.core.ui.PetalCard
+
 import android.app.KeyguardManager
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -234,7 +236,7 @@ class PrivateCycleActivity : ComponentActivity() {
             val current=plan!!
             Text("Backup: ${current.periodCount()} periods and ${current.observationCount()} daily entries. ${current.conflicts.size} conflicts.")
             current.conflicts.forEach { conflict ->
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                PetalCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                     val conflictDetails=try { vault.describeConflict(generation,current,conflict) } catch(_:Exception) { listOf("Journal changed or locked. Cancel import and reopen the backup.") }
                     conflictDetails.forEach { Text(it) }
                     Text("Choice: ${choices[conflict]?.let { if(it) "Use backup" else "Keep local" } ?: "Unresolved"}")
@@ -297,6 +299,10 @@ class PrivateCycleActivity : ComponentActivity() {
             }
             return
         }
+        val phone by sync.phoneAccess.collectAsState()
+        LaunchedEffect(epoch) {
+            try { sync.poll() } catch (_: Exception) { /* Offline access keeps the encrypted pause. */ }
+        }
         var refresh by remember { mutableIntStateOf(0) }
         var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
         var section by remember { mutableStateOf("Calendar") }
@@ -304,7 +310,15 @@ class PrivateCycleActivity : ComponentActivity() {
         LaunchedEffect(exportReady,importReady) { if(exportReady || importReady) section="Backup" }
         fun operation(action: () -> Unit): Boolean { return try { action(); refresh++; status = "Saved on this phone."; lifecycleScope.launch { try { sync.poll() } catch (_: Exception) { if (visible) status = "Saved on this phone. Family updates will retry while this app is open." } }; true } catch (_: Exception) { status = "Change could not be saved. Check dates and overlapping periods, then try again. Your saved entries have not been replaced."; false } }
         fun savePeriod(generation: Long, period: CycleVault.Period) {
-            if(operation { vault.savePeriod(generation, period) }) status = "Period dates saved on this phone. Open Calendar to see the recorded range."
+            if(operation {
+                check(phone == sync.phoneAccess.value)
+                val saved = phone?.let { access ->
+                    if (access.locked && period.endDate == null) {
+                        period.afterPhoneLocks(access.locks, true)
+                    } else period.reviewed(access.version)
+                } ?: period
+                vault.savePeriod(generation, saved)
+            }) status = "Period dates saved on this phone. Open Calendar to see the recorded range."
         }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             PetalScreenHeader("My cycle",trailing={TextButton(onClick={goToday()}){Text("Close")}})
@@ -312,8 +326,31 @@ class PrivateCycleActivity : ComponentActivity() {
 
             run {
                 val generation = vault.generation()
-                val snapshot = remember(refresh) { try { vault.snapshot() } catch (_: Exception) { null } }
-                val forecast = snapshot?.let { snap -> runCatching { CycleForecast.calculate(snap.periods.map { CycleDates(java.time.LocalDate.parse(it.startDate), it.endDate?.let(java.time.LocalDate::parse)) }, java.time.LocalDate.parse(today())) }.getOrNull() }
+                val snapshot = remember(refresh, phone) { try { vault.snapshot() } catch (_: Exception) { null } }
+                val paused = snapshot?.periods?.firstOrNull { it.pausedThrough != null }
+                if (paused != null && !importReady && !exportReady) {
+                    val canReview = phone?.locked == false
+                    var review by remember(paused.id, phone) { mutableStateOf(canReview) }
+                    PetalSectionCard(title = "Period tracking paused") {
+                        Text("Recorded through ${paused.pausedThrough}. No end date has been saved.")
+                        if (canReview) TextButton(onClick = { review = true }) { Text("Review dates") }
+                        else Text(if (phone == null) "Reconnect to check phone access." else "Review dates after phone access returns.")
+                    }
+                    if (review && canReview) AlertDialog(
+                        onDismissRequest = { review = false },
+                        title = { Text("Is your period still ongoing?") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text("Tracking paused on ${paused.pausedThrough}. Confirm the start date and choose Ongoing or enter an end date.")
+                                PeriodEditor(paused.startDate, paused, snapshot?.periods.orEmpty()) { period ->
+                                    savePeriod(generation, period)
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { review = false }) { Text("Cancel") } }
+                    )
+                }
+                val forecast = snapshot?.takeIf { paused == null }?.let { snap -> runCatching { CycleForecast.calculate(snap.periods.map { CycleDates(java.time.LocalDate.parse(it.startDate), it.endDate?.let(java.time.LocalDate::parse)) }, java.time.LocalDate.parse(today())) }.getOrNull() }
                 forecast?.let { TeenCycleForecastBanner(it) }
                 if(status.isNotBlank()) PetalSectionCard { Text(status) }
                 if(importReady) { RestorePanel(generation); return@Column }
@@ -347,21 +384,21 @@ class PrivateCycleActivity : ComponentActivity() {
                 }
                 if(section=="Calendar") {
                 PetalSectionCard { MonthGrid(selected, snapshot?.periods ?: emptyList(), snapshot?.observations ?: emptyList(), forecast) { selected = it } }
-                snapshot?.periods?.maxByOrNull { it.startDate }?.let { period -> PetalSectionCard(title="Last recorded period") { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));Text("${period.startDate} – ${period.endDate ?: "ongoing"}") };TextButton(onClick={selected=period.startDate;section="Cycle Details"}) { Text(if(period.endDate==null) "Record period end" else "Edit period dates") } } }
+                snapshot?.periods?.maxByOrNull { it.startDate }?.let { period -> PetalSectionCard(title="Last recorded period") { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));Text("${period.startDate} – ${period.endDate ?: if (period.pausedThrough != null) "paused" else "ongoing"}") };if (period.pausedThrough == null) TextButton(onClick={selected=period.startDate;section="Cycle Details"}) { Text(if(period.endDate==null) "Record period end" else "Edit period dates") } } }
                 Button(shape=MaterialTheme.shapes.medium,enabled=selected<=today(),onClick={section="Cycle Details"},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Cycle Details") }
                 }
                 if(section=="Cycle Details") {
-                val existingPeriod = snapshot?.periods?.firstOrNull { selected >= it.startDate && selected <= (it.endDate ?: today()) }
-                PetalSectionCard(title="Period dates") { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));PeriodEditor(selected, existingPeriod, snapshot?.periods.orEmpty()) { period -> savePeriod(generation, period) } }
+                val existingPeriod = snapshot?.periods?.firstOrNull { selected >= it.startDate && selected <= it.visibleThrough(today()) }
+                if (paused == null || existingPeriod?.endDate != null) PetalSectionCard(title="Period dates") { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));PeriodEditor(selected, existingPeriod, snapshot?.periods.orEmpty()) { period -> savePeriod(generation, period) } }
                 PetalSectionCard { CycleDatePickerCard("Daily entry date",selected) { selected=it }; ObservationEditor(selected, snapshot?.observations?.firstOrNull { it.date == selected }) { operation { vault.saveObservation(generation, it) } } }
                 }
                 if(section=="History") {
                 Text("Period history", style = MaterialTheme.typography.titleLarge)
                 snapshot?.periods?.sortedByDescending { it.startDate }?.forEach { period ->
                     key(period.id) {
-                    PetalSectionCard { Text("${period.startDate} – ${period.endDate ?: "ongoing"}")
+                    PetalSectionCard { Text("${period.startDate} – ${period.endDate ?: if (period.pausedThrough != null) "paused" else "ongoing"}")
                     period.endDate?.let { Text("Recorded period length: ${dayDistance(period.startDate, it) + 1} days") }
-                    PeriodEditor(period.startDate, period, snapshot?.periods.orEmpty()) { savePeriod(generation, it) }
+                    if (period.pausedThrough == null) PeriodEditor(period.startDate, period, snapshot?.periods.orEmpty()) { savePeriod(generation, it) }
                     OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Delete this period?" to { operation { vault.deletePeriod(generation, period.id) } } }) { Text("Delete period") }
                     }
                     }
@@ -423,6 +460,7 @@ private fun dayDistance(start: String, end: String) = ((parsed(end)!!.time - par
             },calendar.get(Calendar.YEAR),calendar.get(Calendar.MONTH),calendar.get(Calendar.DAY_OF_MONTH))
             dialog.datePicker.maxDate=System.currentTimeMillis()
             dialog.setOnDismissListener { choosing=null }
+            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             dialog.show()
             onDispose { dialog.dismiss() }
         }
@@ -458,7 +496,7 @@ private fun dayDistance(start: String, end: String) = ((parsed(end)!!.time - par
     Row(Modifier.fillMaxWidth()) { listOf("M","T","W","T","F","S","S").forEach { day -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center) { Text(day,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) } } }
     (0 until (leading + count + 6)/7).forEach { week -> Row(Modifier.fillMaxWidth()) { (0..6).forEach { column ->
         val day = week*7+column-leading+1
-        Box(Modifier.weight(1f)) { if (day in 1..count) { val value = "$month-${day.toString().padStart(2,'0')}"; val recorded=periods.any { value >= it.startDate && value <= (it.endDate ?: today()) };TextButton(onClick = { select(value) }, shape=MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(recorded) if(MaterialTheme.colorScheme.background.luminance() < .5f) PetalPalette.HealthTint else MaterialTheme.colorScheme.tertiary.copy(alpha=.18f) else if(forecast?.contains(java.time.LocalDate.parse(value))==true) MaterialTheme.colorScheme.primary.copy(alpha=.10f) else androidx.compose.ui.graphics.Color.Transparent,contentColor=if(value==selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(0.dp)) { Text("$day" + (if (!recorded && forecast?.contains(java.time.LocalDate.parse(value))==true) "◦" else "") + (if (observations.any { it.date == value }) "•" else ""),style=MaterialTheme.typography.bodySmall) } } }
+        Box(Modifier.weight(1f)) { if (day in 1..count) { val value = "$month-${day.toString().padStart(2,'0')}"; val recorded=periods.any { value >= it.startDate && value <= it.visibleThrough(today()) };TextButton(onClick = { select(value) }, shape=MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(containerColor=if(recorded) if(MaterialTheme.colorScheme.background.luminance() < .5f) PetalPalette.HealthTint else MaterialTheme.colorScheme.tertiary.copy(alpha=.18f) else if(forecast?.contains(java.time.LocalDate.parse(value))==true) MaterialTheme.colorScheme.primary.copy(alpha=.10f) else androidx.compose.ui.graphics.Color.Transparent,contentColor=if(value==selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(0.dp)) { Text("$day" + (if (!recorded && forecast?.contains(java.time.LocalDate.parse(value))==true) "◦" else "") + (if (observations.any { it.date == value }) "•" else ""),style=MaterialTheme.typography.bodySmall) } } }
     } } }
     }
 }

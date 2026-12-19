@@ -21,12 +21,14 @@ internal fun parentSelectedDateLabel(date: String): String {
 
 /** Selected local day; navigation stays available when saved information is offline. */
 @Composable
-internal fun ParentSelectedDateCard(date: String,enabled: Boolean,onDate: (String)->Unit) {
+internal fun ParentSelectedDateCard(date: String,enabled: Boolean,label:String=parentSelectedDateLabel(date),
+                                    details:@Composable ()->Unit={},onDate: (String)->Unit) {
  val context=LocalContext.current
  PetalSectionCard(modifier=Modifier.clickable(enabled=enabled) {
   val selected=LocalDate.parse(date)
   DatePickerDialog(context,{ _,year,month,day -> onDate(LocalDate.of(year,month+1,day).toString()) },selected.year,selected.monthValue-1,selected.dayOfMonth).show()
  }) {
-  Text(parentSelectedDateLabel(date),style=MaterialTheme.typography.titleMedium)
+  Text(label,style=MaterialTheme.typography.titleMedium)
+  details()
  }
 }

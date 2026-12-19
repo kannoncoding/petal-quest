@@ -43,7 +43,7 @@ private fun historyTime(value: String?, date: Boolean): String? = value?.let(::t
 
 /** Presentation only: values remain owned by the authoritative day result/preview. */
 @Composable
-internal fun TeenDaySummaryCards(day: JSONObject) {
+internal fun TeenDaySummaryCards(day: JSONObject, completed: Int? = null) {
     val status = day.historyValue("status") ?: "pending"
     val published = status == "finalized" || status == "sealed"
     PetalStatusBadge(when (status) { "sealed" -> "Sealed result"; "finalized" -> "Published result"; else -> "Awaiting finalization" },
@@ -51,7 +51,7 @@ internal fun TeenDaySummaryCards(day: JSONObject) {
     if (published) day.historyValue("performance_label")?.let { label ->
         Text(listOfNotNull(day.historyValue("performance_icon"), label).joinToString(" "), style = MaterialTheme.typography.titleMedium)
     }
-    TeenGirlSprite(teenPortraitScore(day), Modifier.fillMaxWidth().height(200.dp),com.petalquest.core.ui.failedAttitude(day))
+    TeenGirlSprite(teenPortraitScore(day), Modifier.fillMaxWidth().height(200.dp),com.petalquest.core.ui.failedAttitude(day),completed)
     val metrics = listOf(
         "Actual score" to "${day.historyMetric("actual_score")} / 100",
         "Earned XP" to if (published) day.historyMetric("earned_xp") else "Not finalized",

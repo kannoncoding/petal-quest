@@ -26,6 +26,17 @@ private fun trackerDate(value: String): String = runCatching {
     SimpleDateFormat("EEEE, MMMM d, yyyy",Locale.ENGLISH).apply { timeZone=zone }.format(parsed)
 }.getOrDefault(value)
 
+fun trackerPerformanceLabel(score: Int): String = when {
+    score==100 -> "🌟 Exceptional Day"
+    score>=96 -> "💎 Amazing Day"
+    score>=91 -> "🏆 Excellent Day"
+    score==90 -> "✅ Passed Day — Good Day"
+    score>=85 -> "⚠️ Almost Passed"
+    score>=75 -> "🟠 Needs Improvement"
+    score>=60 -> "🔴 Poor Day"
+    else -> "⛔ Bad Day"
+}
+
 /** Sealed imported source records only. No decisions, appeals or earnings are inferred. */
 @Composable
 fun TrackerHistoryCards(days: List<JSONObject>) {
@@ -55,16 +66,7 @@ fun TrackerHistoryCards(days: List<JSONObject>) {
                         color = MaterialTheme.colorScheme.primary)
                     if(day.has("recorded_score") && !day.isNull("recorded_score")) {
                         val score=day.optInt("recorded_score")
-                        Text(when {
-                            score==100 -> "🌟 Exceptional Day"
-                            score>=96 -> "💎 Amazing Day"
-                            score>=91 -> "🏆 Excellent Day"
-                            score==90 -> "✅ Passed Day — Good Day"
-                            score>=85 -> "⚠️ Almost Passed"
-                            score>=75 -> "🟠 Needs Improvement"
-                            score>=60 -> "🔴 Poor Day"
-                            else -> "⛔ Bad Day"
-                        },style=MaterialTheme.typography.labelMedium)
+                        Text(trackerPerformanceLabel(score),style=MaterialTheme.typography.labelMedium)
                     }
                     Text(if (expanded) "Hide details" else "View details", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary)

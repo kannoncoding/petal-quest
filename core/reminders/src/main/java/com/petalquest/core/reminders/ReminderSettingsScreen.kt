@@ -125,8 +125,8 @@ fun ReminderSettingsScreen(runtime: ReminderRuntime, ownership: ReminderOwnershi
                         editingId = row.id; title = row.title; time = row.time.toString()
                         date = row.oneOffDate?.toString().orEmpty(); weekdays = row.weekdays; zone = row.zoneId; editorOpen = true
                     }) { Text("Edit") }
-                    TextButton(enabled = !mutationPending, onClick = {
-                        if (mutationPending) return@TextButton
+                    com.petalquest.core.ui.DeleteReminderButton(row.id, row.title, !mutationPending) {
+                        if (mutationPending) return@DeleteReminderButton
                         mutationPending = true
                         scope.launch {
                             try {
@@ -143,7 +143,7 @@ fun ReminderSettingsScreen(runtime: ReminderRuntime, ownership: ReminderOwnershi
                                 message = "Could not remove the reminder."
                             } finally { mutationPending = false }
                         }
-                    }) { Text("Delete") }
+                    }
                 }
             }
         }

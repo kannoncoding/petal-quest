@@ -1,5 +1,6 @@
 package com.petalquest.core.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalDensity
@@ -15,9 +16,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -29,8 +32,13 @@ import androidx.compose.ui.unit.sp
 
 enum class PetalRole { Teen, Parent }
 enum class PetalStatusTone { Neutral, Pending, Success, Returned, Rejected, Health }
-enum class PetalCardGradient { TeenQuests, ParentReview }
 val LocalPetalRole = staticCompositionLocalOf { PetalRole.Teen }
+private val LocalParentBluePalette = staticCompositionLocalOf { false }
+val LocalPetalDarkTheme = staticCompositionLocalOf { false }
+private val LocalThemeColors = staticCompositionLocalOf<ThemeColors?> { null }
+
+@Composable
+fun usesCustomPalette(): Boolean = LocalThemeColors.current != null
 
 /** Phase 4 Figma semantic colors; light mode is the accessible companion palette. */
 object PetalPalette {
@@ -78,6 +86,9 @@ val PetalTypography = Typography(
 @Composable
 fun PetalTheme(role: PetalRole = PetalRole.Teen, darkTheme: Boolean = preferredDarkTheme(), content: @Composable () -> Unit) {
     val parent = role == PetalRole.Parent
+    val palette = preferredPalette(role)
+    val bluePalette = parent && palette == "blue"
+    val colors = remember(palette, darkTheme) { themeColors(palette, darkTheme) }
     val scheme = if (darkTheme) darkColorScheme(
         primary = if (parent) PetalPalette.Parent else PetalPalette.Teen,
         onPrimary = PetalPalette.Background,
@@ -107,8 +118,30 @@ fun PetalTheme(role: PetalRole = PetalRole.Teen, darkTheme: Boolean = preferredD
         surfaceContainerHigh = Color(0xFFE7EAF3), surfaceContainerHighest = Color(0xFFE2E6F0),
         outline = Color(0xFF69758B), outlineVariant = Color(0xFFC7CDDB),
     )
-    CompositionLocalProvider(LocalPetalRole provides role) {
-        MaterialTheme(colorScheme = scheme, typography = PetalTypography,
+    val selectedScheme = if (colors != null) scheme.copy(
+        primary = colors.primary, onPrimary = colors.onPrimary,
+        primaryContainer = colors.container, onPrimaryContainer = scheme.onSurface,
+        background = colors.background, surface = colors.surface,
+        surfaceTint = colors.primary, surfaceVariant = colors.card,
+        surfaceContainerLowest = colors.background, surfaceContainerLow = colors.surface,
+        surfaceContainer = colors.card, surfaceContainerHigh = colors.card,
+        surfaceContainerHighest = colors.card, surfaceDim = colors.surface,
+        surfaceBright = colors.card, outlineVariant = colors.container,
+        secondaryContainer = colors.container, onSecondaryContainer = scheme.onSurface,
+    ) else if (!bluePalette) scheme else if (darkTheme) scheme.copy(
+        primary = Color(0xFFB1CDFF),
+        primaryContainer = Color(0xFF283B64),
+        onPrimaryContainer = Color(0xFFD8E5FF),
+    ) else scheme.copy(
+        primary = Color(0xFF294D91),
+        primaryContainer = Color(0xFFDAE6FF),
+        onPrimaryContainer = Color(0xFF172F59),
+    )
+    CompositionLocalProvider(
+        LocalPetalRole provides role, LocalParentBluePalette provides bluePalette,
+        LocalPetalDarkTheme provides darkTheme, LocalThemeColors provides colors
+    ) {
+        MaterialTheme(colorScheme = selectedScheme, typography = PetalTypography,
             shapes = Shapes(extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp),
                 medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(24.dp)),
             content = content)
@@ -120,7 +153,8 @@ fun PetalScreenHeader(title: String, subtitle: String? = null, eyebrow: String? 
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             eyebrow?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(title, style = if (LocalPetalRole.current == PetalRole.Teen) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium)
+            Text(title, color = LocalThemeColors.current?.primary ?: LocalContentColor.current,
+                style = if (LocalPetalRole.current == PetalRole.Teen) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         trailing()
@@ -131,11 +165,10 @@ fun PetalScreenHeader(title: String, subtitle: String? = null, eyebrow: String? 
 fun PetalSectionCard(
     title: String? = null,
     modifier: Modifier = Modifier,
-    gradient: PetalCardGradient? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.petalCardGradient(gradient).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.petalCardGradient().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
             content()
         }
@@ -143,15 +176,61 @@ fun PetalSectionCard(
 }
 
 @Composable
-fun Modifier.petalCardGradient(gradient: PetalCardGradient?): Modifier {
-    if (gradient == null) return this
-    val dark = MaterialTheme.colorScheme.background == PetalPalette.Background
-    val colors = when (gradient) {
-        PetalCardGradient.TeenQuests -> if (dark) listOf(Color(0xFF262A46), PetalPalette.Card)
-            else listOf(Color(0xFFEBE6FB), Color(0xFFE2E6F0))
-        PetalCardGradient.ParentReview -> if (dark) listOf(Color(0xFF1B3139), PetalPalette.Card)
-            else listOf(Color(0xFFE2F2EE), Color(0xFFEBEEF6))
+fun PetalCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.medium,
+    colors: CardColors = CardDefaults.cardColors(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.petalCardSurface(shape, colors.containerColor),
+        shape = shape,
+        colors = colors.copy(containerColor = Color.Transparent),
+        content = content,
+    )
+}
+
+@Composable
+fun PetalCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = MaterialTheme.shapes.medium,
+    colors: CardColors = CardDefaults.cardColors(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
+    Card(
+        onClick = onClick,
+        modifier = modifier.petalCardSurface(shape, containerColor),
+        enabled = enabled,
+        shape = shape,
+        colors = colors.copy(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent),
+        content = content,
+    )
+}
+
+@Composable
+private fun Modifier.petalCardSurface(shape: Shape, containerColor: Color): Modifier =
+    clip(shape).background(containerColor).petalCardGradient()
+
+@Composable
+fun Modifier.petalCardGradient(): Modifier {
+    val dark = LocalPetalDarkTheme.current
+    val teen = LocalPetalRole.current == PetalRole.Teen
+    val bluePalette = LocalParentBluePalette.current
+    val tint = when {
+        bluePalette && dark -> Color(0xFF563F89)
+        bluePalette -> Color(0xFFDFC6FF)
+        dark && teen -> Color(0xFF583B83)
+        dark -> Color(0xFF125747)
+        teen -> Color(0xFFE0C5FF)
+        else -> Color(0xFF76DBB3)
     }
+    val endTint = if (bluePalette) {
+        if (dark) Color(0xFF234C77).copy(alpha = .32f) else Color(0xFFB0D5FF).copy(alpha = .25f)
+    } else tint.copy(alpha = 0f)
+    val colors = LocalThemeColors.current?.gradient ?: listOf(tint.copy(alpha = if (dark) .56f else .37f), endTint)
     return drawWithCache {
         // CSS and Figma's 145° direction points down and right.
         val direction = Offset(0.5735764f, 0.819152f)
@@ -249,7 +328,7 @@ fun PetalActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
 /** Muted outcomes independent of the role accent. */
 @Composable
 fun petalStatusColor(tone: PetalStatusTone): Color {
-    val dark = MaterialTheme.colorScheme.background == PetalPalette.Background
+    val dark = LocalPetalDarkTheme.current
     return when (tone) {
         PetalStatusTone.Success -> if (dark) Color(0xFFA2CBAE) else Color(0xFF315E40)
         PetalStatusTone.Rejected -> if (dark) Color(0xFFD9A7A4) else Color(0xFF853E3B)

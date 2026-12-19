@@ -33,6 +33,42 @@ class TeenHealthSync private constructor(context: Context) {
     private val config = ServiceConfig(BuildConfig.SERVICE_URL, BuildConfig.SERVICE_PUBLIC_KEY, BuildConfig.BUILD_TYPE)
     private val service = FamilyService(config)
     private val mutex = Mutex()
+    internal data class PhoneAccess(val locked: Boolean, val version: Long, val locks: java.util.SortedMap<Long, String>)
+    private val access = kotlinx.coroutines.flow.MutableStateFlow<PhoneAccess?>(null)
+    internal val phoneAccess: kotlinx.coroutines.flow.StateFlow<PhoneAccess?> = access
+
+    // Never put private dates or a journal identifier in Rewards or the control file.
+    private suspend fun refreshPhoneAccess(binding: JSONObject?, current: Session): Boolean {
+        val generation = vault.generation()
+        val next = try {
+            val result = service.rpc("get_teen_rewards", current.token, JSONObject())
+            if (binding != null) {
+                check(matches(binding, current) && result.getString("family_id") == binding.getString("family") &&
+                    result.getString("teen_id") == binding.getString("actor"))
+            } else {
+                val teen = service.memberships(current.token, current.userId).single { it.active && it.role == "teen" }
+                check(teen.familyId == result.getString("family_id") && teen.actorId == result.getString("teen_id"))
+            }
+            val phone = result.getJSONObject("phone_access")
+            val version = phone.getLong("version")
+            val history = phone.getJSONArray("locks")
+            val locks = sortedMapOf<Long, String>()
+            for (i in 0 until history.length()) {
+                val row = history.getJSONObject(i)
+                val id = row.getLong("version")
+                check(id in 1L..version && !locks.containsKey(id))
+                locks[id] = LocalDate.parse(row.getString("locked_on")).toString()
+            }
+            PhoneAccess(phone.getBoolean("locked"), version, locks).also {
+                check(!it.locked || locks.containsKey(version))
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { return false }
+        check(active(current))
+        vault.pauseForPhoneLock(generation, next.locked, next.locks)
+        access.value = next
+        return true
+    }
     @Volatile private var replacementSessionGeneration: String? = null
     var onInvalidated: ((String) -> Unit)? = null
     private val file = AtomicFile(File(app.noBackupFilesDir, "health_control.json"))
@@ -98,6 +134,7 @@ class TeenHealthSync private constructor(context: Context) {
     suspend fun unlockAuthenticated(acceptReplacement: Boolean, foreground: () -> Boolean): Long = withContext(Dispatchers.IO) { mutex.withLock {
         val state = load(); persist(state); finishLocalDeletion(state) {}
         check(accessCheck(state, acceptReplacement) == null && foreground())
+        access.value = null
         vault.unlockAfterAuthentication()
     } }
 
@@ -142,7 +179,7 @@ class TeenHealthSync private constructor(context: Context) {
         binding.put("endpoint", current.endpointId).put("user", current.userId).put("actor", membership.actorId).put("family", membership.familyId).put("consent", 1).put("controlConsent", 1)
         state.put("binding", binding); persist(state)
         register(state, binding, current)
-        syncRanges(state, binding, current)
+        syncRanges(state, binding, current, refreshPhoneAccess(binding, current))
         "Family date sharing enabled. Device ${code(state.getString("installation"))}."
     } }
     private suspend fun register(state: JSONObject, binding: JSONObject, current: Session) {
@@ -156,7 +193,11 @@ class TeenHealthSync private constructor(context: Context) {
     /** Foreground polling uses only an existing matching enrollment; no enrollment or health upload at startup. */
     suspend fun poll(onWiped: suspend () -> Unit = {}) = withContext(Dispatchers.IO) { mutex.withLock {
         val state = load(); finishLocalDeletion(state, onWiped)
-        val binding = state.optJSONObject("binding") ?: return@withLock
+        val binding = state.optJSONObject("binding")
+        if (binding == null) {
+            if (vault.isUnlocked && data.sessionStore().read() != null) refreshPhoneAccess(null, session())
+            return@withLock
+        }
         val local = data.sessionStore().read()
         if (local == null || !matches(binding, local)) {
             if ((local == null || replacementSessionGeneration != local.generation) && vault.isUnlocked) {
@@ -195,31 +236,40 @@ class TeenHealthSync private constructor(context: Context) {
             register(state,binding,current)
             break
         }
-        if (!unresolved(state) && binding.optInt("consent") == 1 && vault.isUnlocked) syncRanges(state,binding,current)
+        if (!unresolved(state) && vault.isUnlocked) {
+            val checked = refreshPhoneAccess(binding, current)
+            if (binding.optInt("consent") == 1) syncRanges(state,binding,current,checked)
+        }
     } }
-    private suspend fun syncRanges(state: JSONObject, binding: JSONObject, current: Session) {
+    private suspend fun syncRanges(state: JSONObject, binding: JSONObject, current: Session, checked: Boolean) {
         if (binding.optInt("consent") != 1 || !vault.isUnlocked || !active(current)) return
         val generation = vault.generation()
         // Extract only permitted fields; do not retain daily free text across network calls.
         val (periods, checkinDates) = vault.snapshot().let { snapshot ->
             snapshot.periods to snapshot.observations.filter { !it.restored && (it.pain ?: 0) >= 7 }.map { it.date }
         }
+        // Leave paused remote records untouched. Parent caps the visible range on the server.
+        val withheld = periods.filter { it.pausedThrough != null || (!checked && it.endDate == null) }
         val remote = service.periodRanges(current.token,binding.getString("family")).filter { it.installationId == state.getString("installation") }
         // Remove stale/changed ranges first: their old spans must not block the
         // validated replacement snapshot through the server overlap guard.
         for (period in remote.filter { remotePeriod ->
+            if (withheld.any { it.id == remotePeriod.recordId }) return@filter false
             val localPeriod = periods.firstOrNull { it.id == remotePeriod.recordId }
             localPeriod == null || localPeriod.startDate != remotePeriod.startDate || localPeriod.endDate != remotePeriod.endDate
         }) {
             check(active(current) && vault.isUnlocked && vault.generation() == generation)
             service.rpc("delete_period_range",current.token,args(state,binding).put("p_record_id",period.recordId))
         }
-        for (period in periods) {
+        for (period in periods - withheld) {
             check(active(current) && vault.isUnlocked && vault.generation() == generation)
-            service.rpc("upsert_period_range", current.token, args(state,binding).put("p_record_id",period.id).put("p_start_date",period.startDate).put("p_end_date",period.endDate ?: JSONObject.NULL))
+            service.rpc("upsert_reviewed_period_range", current.token, args(state,binding)
+                .put("p_record_id",period.id).put("p_start_date",period.startDate)
+                .put("p_end_date",period.endDate ?: JSONObject.NULL)
+                .put("p_phone_version", if (period.endDate == null) period.reviewedVersion else 0L))
         }
         // Publish the exact Teen calculation, including unavailable results. Payload stays in memory.
-        try {
+        if (withheld.isEmpty()) try {
             val today = LocalDate.now(ZoneId.of("America/Costa_Rica"))
             val result = CycleForecast.calculate(periods.map { CycleDates(LocalDate.parse(it.startDate), it.endDate?.let(LocalDate::parse)) }, today)
             val estimated = result.status == CycleForecastStatus.ESTIMATED
@@ -271,6 +321,7 @@ class TeenHealthSync private constructor(context: Context) {
             }
             check(active(current) && foreground() && restoreIdentity()==expectedIdentity)
             vault.applyMerge(token,plan,choices)
+            access.value?.let { vault.pauseForPhoneLock(token, it.locked, it.locks) }
         } }
     }
     suspend fun deviceCode(): String = withContext(Dispatchers.IO) { mutex.withLock { val state=load(); persist(state); code(state.getString("installation")) } }

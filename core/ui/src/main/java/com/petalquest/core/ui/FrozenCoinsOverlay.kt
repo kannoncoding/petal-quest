@@ -28,7 +28,7 @@ fun currentPrivilegeTitle(key:String,title:String):String = if(key in setOf("ski
 
 @Composable
 fun CryingGirl(modifier:Modifier=Modifier) {
- Image(painterResource(R.drawable.pq_girl_crying),"Crying · failed attitude check",modifier,contentScale=ContentScale.Fit)
+ Image(painterResource(R.drawable.natalie_07_crying),"Crying · failed attitude check",modifier,contentScale=ContentScale.Fit)
 }
 
 @Composable

@@ -40,9 +40,34 @@ public final class CycleVault {
         public VaultException(String message, Throwable cause) { super(message, cause); }
     }
     public static final class Period {
-        public final String id, startDate, endDate;
+        public final String id, startDate, endDate, pausedThrough;
+        public final long reviewedVersion;
         public Period(String id, String startDate, String endDate) {
+            this(id,startDate,endDate,null,-1);
+        }
+        private Period(String id,String startDate,String endDate,String pausedThrough,long reviewedVersion) {
             this.id=id; this.startDate=startDate; this.endDate=endDate;
+            this.pausedThrough=pausedThrough; this.reviewedVersion=Math.max(0L,reviewedVersion);
+        }
+        public String visibleThrough(String today) {
+            return endDate!=null ? endDate : pausedThrough!=null ? pausedThrough : today;
+        }
+        // Preserve the earliest unreviewed pause, even across multiple lock cycles.
+        public Period onPhoneAccess(String lockedOn,long version) {
+            if(endDate!=null || pausedThrough!=null || lockedOn==null || reviewedVersion>=version || startDate.compareTo(lockedOn)>0) return this;
+            return new Period(id,startDate,null,lockedOn,reviewedVersion);
+        }
+        public Period afterPhoneLocks(SortedMap<Long,String> locks,boolean locked) {
+            if(endDate!=null || pausedThrough!=null) return this;
+            for(Map.Entry<Long,String> lock:locks.entrySet()) {
+                Period next=onPhoneAccess(lock.getValue(),lock.getKey());
+                if(next!=this) return next;
+            }
+            // An offline period may have started during the current lock.
+            return locked && !locks.isEmpty() ? onPhoneAccess(startDate,locks.lastKey()) : this;
+        }
+        public Period reviewed(long version) {
+            return new Period(id,startDate,endDate,null,version);
         }
         public int inclusiveLength() { return endDate == null ? 0 : days(startDate,endDate)+1; }
     }
@@ -117,6 +142,19 @@ public final class CycleVault {
     public synchronized long generation() { return generation; }
     public synchronized Snapshot snapshot() { require(generation); return new Snapshot(state.periods,state.observations); }
     private void require(long token) { if(dataKey==null||token!=generation) throw new IllegalStateException("Unlock the private cycle journal again."); }
+    public synchronized void pauseForPhoneLock(long token,boolean locked,SortedMap<Long,String> locks) throws VaultException {
+        require(token);
+        List<Period> list=new ArrayList<>(state.periods);
+        for(int i=0;i<list.size();i++) {
+            Period p=list.get(i);
+            Period next=p.afterPhoneLocks(locks,locked);
+            if(next!=p) {
+                list.set(i,next);
+                commit(new Snapshot(list,state.observations));
+                return; // Non-overlap validation permits at most one open period.
+            }
+        }
+    }
     public synchronized void savePeriod(long token,Period p) throws VaultException {
         require(token); List<Period> list=new ArrayList<>(state.periods); list.removeIf(x->x.id.equals(p.id)); list.add(p);
         commit(new Snapshot(list,state.observations));
@@ -220,7 +258,12 @@ public final class CycleVault {
         if(!choices.keySet().equals(new HashSet<>(plan.conflicts))||choices.containsValue(null))throw new IllegalArgumentException("Resolve every conflict.");
         if(!mergeChoicesConsistent(token,plan,choices))throw new IllegalArgumentException("Overlapping period choices disagree. Review all linked periods.");
         List<Period> ps=new ArrayList<>(state.periods);List<Observation> os=new ArrayList<>(state.observations);
-        for(Period p:plan.incoming.periods){if(plan.conflicts.contains("period:"+p.id)&&!choices.get("period:"+p.id))continue;ps.removeIf(x->x.id.equals(p.id)||overlaps(x,p));ps.add(p);}
+        for(Period p:plan.incoming.periods){
+            if(plan.conflicts.contains("period:"+p.id)&&!choices.get("period:"+p.id))continue;
+            // A duplicate from an older backup must not clear a local pause or review.
+            if(ps.stream().anyMatch(x->same(x,p)))continue;
+            ps.removeIf(x->x.id.equals(p.id)||overlaps(x,p));ps.add(p);
+        }
         for(Observation o:plan.incoming.observations){boolean identical=false;for(Observation x:os)if(x.date.equals(o.date)&&same(x,o))identical=true;if(identical)continue;if(plan.conflicts.contains("entry:"+o.date)&&!choices.get("entry:"+o.date))continue;os.removeIf(x->x.date.equals(o.date));os.add(new Observation(o.date,o.flow,o.consistency,o.pain,o.painLocation,o.symptoms,o.notes,true));}
         commit(new Snapshot(ps,os));
     }
@@ -269,6 +312,10 @@ public final class CycleVault {
         Set<String> ids=new HashSet<>(), dates=new HashSet<>();
         for(Period p:s.periods) {
             try { if(!UUID.fromString(p.id).toString().equals(p.id)) throw new Exception(); } catch(Exception e) { throw new IllegalArgumentException("Period id must be a UUID."); }
+            if(p.pausedThrough!=null) {
+                past(p.pausedThrough);
+                if(p.endDate!=null || p.pausedThrough.compareTo(p.startDate)<0) throw new IllegalArgumentException("Invalid period pause.");
+            }
             if(!ids.add(p.id)) throw new IllegalArgumentException("Duplicate period."); past(p.startDate); if(p.endDate!=null) { past(p.endDate); if(p.endDate.compareTo(p.startDate)<0) throw new IllegalArgumentException("End date must follow start date."); }
         }
         for(int i=0;i<s.periods.size();i++) for(int j=i+1;j<s.periods.size();j++) {
@@ -283,7 +330,7 @@ public final class CycleVault {
     }
     private static JSONObject encode(Snapshot s) throws Exception {
         JSONArray ps=new JSONArray(),os=new JSONArray();
-        for(Period p:s.periods) ps.put(new JSONObject().put("id",p.id).put("startDate",p.startDate).put("endDate",p.endDate==null?JSONObject.NULL:p.endDate));
+        for(Period p:s.periods) ps.put(new JSONObject().put("id",p.id).put("startDate",p.startDate).put("endDate",p.endDate==null?JSONObject.NULL:p.endDate).put("pausedThrough",p.pausedThrough).put("reviewedVersion",p.reviewedVersion));
         for(Observation o:s.observations) os.put(new JSONObject().put("date",o.date).put("flow",nullable(o.flow)).put("consistency",nullable(o.consistency)).put("pain",o.pain==null?JSONObject.NULL:o.pain).put("painLocation",nullable(o.painLocation)).put("symptoms",new JSONArray(o.symptoms)).put("notes",nullable(o.notes)).put("restored",o.restored));
         return new JSONObject().put("version",1).put("periods",ps).put("observations",os);
     }
@@ -296,7 +343,7 @@ public final class CycleVault {
     private static Snapshot decode(String json) throws Exception {
         JSONObject root=new JSONObject(json); if(integer(root,"version")!=1) throw new IOException("Unknown vault version");
         List<Period> ps=new ArrayList<>(); List<Observation> os=new ArrayList<>(); JSONArray pa=root.getJSONArray("periods"),oa=root.getJSONArray("observations");
-        for(int i=0;i<pa.length();i++) { JSONObject p=pa.getJSONObject(i); ps.add(new Period(string(p,"id"),string(p,"startDate"),optional(p,"endDate"))); }
+        for(int i=0;i<pa.length();i++) { JSONObject p=pa.getJSONObject(i); ps.add(new Period(string(p,"id"),string(p,"startDate"),optional(p,"endDate"),p.has("pausedThrough")?string(p,"pausedThrough"):null,p.optLong("reviewedVersion",-1))); }
         for(int i=0;i<oa.length();i++) { JSONObject o=oa.getJSONObject(i); List<String> symptoms=new ArrayList<>(); JSONArray a=o.getJSONArray("symptoms"); for(int j=0;j<a.length();j++) symptoms.add(string(a,j)); os.add(new Observation(string(o,"date"),optional(o,"flow"),optional(o,"consistency"),o.isNull("pain")?null:integer(o,"pain"),optional(o,"painLocation"),symptoms,optional(o,"notes"),restored(o))); }
         Snapshot s=new Snapshot(ps,os); validate(s); return s;
     }

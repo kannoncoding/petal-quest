@@ -1,5 +1,7 @@
 package com.example.petalquest
 
+import com.petalquest.core.ui.PetalCard
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
@@ -134,7 +136,23 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
   when(range) { "Week" -> cal.add(Calendar.DATE,6); "Month" -> cal.set(Calendar.DAY_OF_MONTH,cal.getActualMaximum(Calendar.DAY_OF_MONTH)) }
   return from to dateText(cal)
  }
+ val levelPanel=remember(session.generation,member.familyId,member.actorId) {
+  LevelPanelState("${session.endpointId}:${session.userId}:${member.familyId}:${member.actorId}",
+   (screenContext.applicationContext as? PetalApplication)?.levelVisits ?: LevelVisits())
+ }
+ suspend fun refreshLevel() {
+  val visit=levelPanel.visits.visit
+  try {
+   val args=JSONObject().put("p_family_id",member.familyId).put("p_teen_id",member.actorId)
+   levelPanel.data=service.rpc("get_adventure_levels",token(),args).teenLevel(member)
+   levelPanel.failed=false
+   levelPanel.loadedVisit=visit
+  } catch(cancel:CancellationException) { throw cancel }
+  catch(_:Exception) { levelPanel.failed=true }
+ }
  suspend fun load() {
+  // A sealed level reward may change the balance returned by the dashboard.
+  refreshLevel()
   val (from,to)=bounds()
   val remote=service.rpc("get_teen_dashboard",token(),JSONObject().put("p_from",from).put("p_to",to))
   check(remote.value("family_id")==member.familyId && remote.value("teen_id")==member.actorId) { "Family access changed. Reconnect to your family." }
@@ -154,7 +172,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
     val resultSource=if(yesterday>=from && yesterday<=to) remote else service.rpc("get_teen_dashboard",token(),JSONObject().put("p_from",yesterday).put("p_to",yesterday))
     check(resultSource.value("family_id")==member.familyId && resultSource.value("teen_id")==member.actorId) { "Family access changed." }
     previousDayFailedAttitude=failedAttitude(resultSource.rows("day_summaries").firstOrNull { it.value("local_date")==yesterday })
-    previousDayResult=resultSource.previousResult(yesterday)
+    previousDayResult=resultSource.previousResult(yesterday)?.let { JSONObject(it.toString()).put("main_completed",com.petalquest.core.ui.mainQuestCount(resultSource,yesterday)) }
     previousDayResultStale=false
     withContext(Dispatchers.IO) { repository.cacheRemoteSnapshot(FamilyRepository.CacheKind.QUESTS,cacheKey,JSONObject().put("result",previousDayResult ?: JSONObject.NULL).put("failed_attitude",previousDayFailedAttitude).toString()) }
    } catch(e:CancellationException) { throw e }
@@ -208,7 +226,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
     if(materializePending) {
      materializePending=false
      try { service.rpc("materialize_teen_tasks",token(),JSONObject()) }
-     catch(e:Exception) { materializePending=true;throw e }
+     catch(e:CancellationException) { throw e } catch(e:Exception) { materializePending=true;refreshLevel();throw e }
     }
     load()
    }
@@ -273,6 +291,9 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
   Box(Modifier.fillMaxWidth().height(4.dp)) { if(busy || refreshing) LinearProgressIndicator(Modifier.fillMaxWidth()) }
   if(stale || resumeRefreshPending) Text("Saved view · refresh to check for updates",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   if(message.isNotBlank()) PetalSectionCard { Text(message) }
+  key(levelPanel) {
+   TeenLevelPanel(levelPanel,page=="Today") { resumeRefreshPending=true }
+  }
   if(page=="Today") {
    val confirmedCoins=snapshot?.optJSONObject("balance")?.value("available_coins","")?.toLongOrNull()
    PetalCoinBalance("Available coins",confirmedCoins) { page="Rewards" }
@@ -343,7 +364,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
     if(taskReminderWarning.isNotBlank()) Text(taskReminderWarning,color=petalStatusColor(PetalStatusTone.Returned))
     val today=familyToday
     val result=previousDayResult
-    TeenTodayResultCard(result?.value("performance_label") ?: "A new day awaits",result?.optInt("actual_score"),result?.value("earned_xp"),celebration,imported=result?.value("origin")=="tracker_archive",portraitScore=result?.let(::teenPortraitScore),crying=previousDayFailedAttitude || failedAttitude(result))
+    TeenTodayResultCard(result?.value("performance_label") ?: "A new day awaits",result?.optInt("actual_score"),result?.value("earned_xp"),celebration,imported=result?.value("origin")=="tracker_archive",portraitScore=result?.let(::teenPortraitScore),crying=previousDayFailedAttitude || failedAttitude(result),completed=result?.optInt("main_completed",-1)?.takeIf { it>=0 })
     if(previousDayResultStale) Text("Yesterday's result is a saved view. Refresh when connected to check for updates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     TeenTodayProgressCard(todayProgress(data,pending,today),savedView=stale || resumeRefreshPending)
     TeenPushSetup(compact=true,showStatus=false)
@@ -366,22 +387,22 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
     val tasks=trackerOrderedTasks(data.rows("tasks").filter { it.value("local_date")==questDate })
     val approved=tasks.filter { teenTaskStatus(it,data.rows("occurrence_corrections"))=="approved" }
     var showApproved by remember { mutableStateOf(false) }
-    Card(onClick={showApproved=true},modifier=Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(if(questDate==today) "Today's scored quests" else "Scored quests · $questDate",style=MaterialTheme.typography.titleLarge);Text("${approved.size}/${tasks.size}",style=MaterialTheme.typography.displaySmall) } }
+    PetalCard(onClick={showApproved=true},modifier=Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(if(questDate==today) "Today's scored quests" else "Scored quests · $questDate",style=MaterialTheme.typography.titleLarge);Text("${approved.size}/${tasks.size}",style=MaterialTheme.typography.displaySmall) } }
     if(showApproved) AlertDialog(onDismissRequest={showApproved=false},title={Text("Approved quests")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
      if(approved.isEmpty()) Text("No approved quests yet.")
-     approved.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy,gradient=true) { questRequest=task } }
+     approved.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy) { questRequest=task } }
     }},confirmButton={TextButton(onClick={showApproved=false}) { Text("Done") }})
     TeenQuestHeading("Main Quests",TeenQuestSectionKind.Main)
-    tasks.filter { !isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy,gradient=true) { questRequest=task } }
+    tasks.filter { !isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy) { questRequest=task } }
     Button(onClick={schoolCreate=false;page="School"},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("High School Quests") }
     TeenQuestHeading("Secondary Quests",TeenQuestSectionKind.Secondary)
-    tasks.filter { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy,gradient=true) { questRequest=task } }
+    tasks.filter { isOptionalTask(it) }.forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy) { questRequest=task } }
     data.rows("reflection_notes").filter { it.value("local_date")==questDate }.forEach { reflection -> Text(reflection.value("text","")) }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(achievementsAnchor),verticalArrangement=Arrangement.spacedBy(12.dp)) {
      TeenQuestHeading("Special Achievements",TeenQuestSectionKind.Achievement)
      data.rows("achievements").forEach { achievement ->
       val queued=pending.any { it.kind=="EXTRA_OUTCOME_REQUEST" && JSONObject(it.canonicalPayload).value("outcome_key")==achievement.value("id") }
-      Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+      PetalCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
        Text(achievement.value("title"),style=MaterialTheme.typography.titleMedium)
        Text("${achievement.value("xp")} XP",style=MaterialTheme.typography.labelLarge)
        achievement.value("sourceCondition","").takeIf { it.isNotBlank() }?.let { Text(it,style=MaterialTheme.typography.bodyMedium) }
@@ -414,7 +435,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
      val available=rewardAvailable(reward)
      val affordable=!stale && available && price!=null && coins!=null && coins>=price
      FrozenCoinsOverlay(if(stale || resumeRefreshPending) null else rewardFreeze) { spendable ->
-     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(14.dp)) {
+     PetalCard(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(14.dp)) {
       val rewardTitle=reward.value("title")
       if(rewardTitle.contains("movie",true)) Image(painterResource(com.petalquest.core.ui.R.drawable.pq_movie),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
       else if(rewardTitle.contains("outing",true) || rewardTitle.contains("adventure",true)) Image(painterResource(com.petalquest.core.ui.R.drawable.pq_adventure),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
@@ -450,7 +471,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
     outcomes.forEach { (kind,item) ->
      val id=item.value("id")
      val queued=pending.any { it.kind=="EXTRA_OUTCOME_REQUEST" && JSONObject(it.canonicalPayload).let { payload -> payload.value("outcome_key")==id && payload.value("target_date")==outcomeDate } }
-     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
+     PetalCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
       Text(item.value("title"),style=MaterialTheme.typography.titleMedium)
       if(kind=="achievement") Text("${item.value("xp")} XP · ${item.value("sourceCondition")}") else Text(item.value("description"))
       Button(shape=MaterialTheme.shapes.medium,enabled=!busy && !queued && outcomeDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")),onClick={action(syncAfter=true) {
@@ -487,7 +508,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
      val status=day.value("status","pending")
      OutlinedButton(shape=MaterialTheme.shapes.medium,onClick={selectedDay=day.value("local_date")}) { Text("${day.value("local_date")} · ${if(status=="pending") "Pending result" else day.value("performance_icon")+" "+day.value("performance_label")} · $status") }
      if(selectedDay==day.value("local_date")) {
-      TeenDaySummaryCards(day)
+      TeenDaySummaryCards(day,com.petalquest.core.ui.mainQuestCount(data,day.value("local_date")))
       day.rows("conversion_history").forEach { conversion -> PetalSectionCard(title="Approved bonus points") { Text("${conversion.value("points")} points",style=MaterialTheme.typography.titleMedium);Text(conversion.value("created_at"),style=MaterialTheme.typography.bodySmall) } }
       Text("Tasks for this day",style=MaterialTheme.typography.titleMedium)
       trackerOrderedTasks(data.rows("tasks").filter { it.value("local_date")==selectedDay }).forEach { task -> TeenQuestCard(task,data.rows("occurrence_corrections"),data.rows("task_reminders"),pending,busy) { questRequest=task } }
@@ -562,7 +583,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
 internal fun TaskReminderCards(reminders:List<JSONObject>,occurrenceId:String) {
  val tint=petalStatusColor(PetalStatusTone.Returned)
  reminders.filter { it.value("occurrence_id")==occurrenceId }.forEach { reminder ->
-  Card(shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f)),modifier=Modifier.fillMaxWidth()) {
+  PetalCard(shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f)),modifier=Modifier.fillMaxWidth()) {
    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
     Text("Parent reminder",color=tint,style=MaterialTheme.typography.labelLarge)
     Text(reminder.value("reason",""),color=tint)

@@ -57,20 +57,20 @@ internal fun ParentFigmaPreview() {
      Button(onClick={},enabled=false) { Text("Finalize this day") }
      ParentPublicationMetrics(org.json.JSONObject().put("actual_score",68).put("protected_score",90).put("virtual_remaining",22).put("earned_xp",68).put("coins_earned",6).put("deduction_points",5))
      val reviewCopy=taskDisplayCopy(org.json.JSONObject().put("catalogue_key","duty-wd-003").put("title_snapshot","Homework / Study"))
-     PetalSectionCard(title=reviewCopy.title,gradient=PetalCardGradient.ParentReview) {
+     PetalSectionCard(title=reviewCopy.title) {
       TaskDescriptionList(reviewCopy.description)
       PetalStatusBadge("Awaiting parent review",PetalStatusTone.Pending)
       ParentReviewButtons(true) { _, label -> previewDecision=label }
      }
-     ParentTaskCard("Prepare for tomorrow","Reviewed today at 6:10 PM","approved","11 score points",UiR.drawable.pq_routine,decisionNote="Ready for tomorrow.",gradient=PetalCardGradient.ParentReview)
-     ParentTaskCard("Homework correction","Reviewed today at 6:20 PM","returned","12 score points",UiR.drawable.pq_learning,decisionNote="Please finish the last question.",gradient=PetalCardGradient.ParentReview)
-     PetalSectionCard(title="Optional reading",gradient=PetalCardGradient.ParentReview) {
+     ParentTaskCard("Prepare for tomorrow","Reviewed today at 6:10 PM","approved","11 score points",UiR.drawable.pq_routine,decisionNote="Ready for tomorrow.")
+     ParentTaskCard("Homework correction","Reviewed today at 6:20 PM","returned","12 score points",UiR.drawable.pq_learning,decisionNote="Please finish the last question.")
+     PetalSectionCard(title="Optional reading") {
       PetalOptionalBadge()
       PetalStatusBadge("Not submitted",PetalStatusTone.Pending)
       Text("3 score points")
       ParentReviewButtons(false) { _, _ -> }
      }
-     ParentTaskCard("Practice reading","Reviewed today at 6:15 PM","rejected","3 score points",UiR.drawable.pq_learning,optional=true,decisionNote="Not completed.",gradient=PetalCardGradient.ParentReview)
+     ParentTaskCard("Practice reading","Reviewed today at 6:15 PM","rejected","3 score points",UiR.drawable.pq_learning,optional=true,decisionNote="Not completed.")
      previewDecision?.let { decision ->
       var reason by remember(decision) { mutableStateOf("") }
       val required=decision in setOf("Return","Excuse")

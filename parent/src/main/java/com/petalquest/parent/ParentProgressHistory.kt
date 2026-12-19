@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 internal data class ParentProgressMonthRange(val from: String, val to: String)
 internal data class ParentProgressRecord(val date: LocalDate, val score: Int?, val published: Boolean, val archived: Boolean = false,val crying:Boolean=false)
-internal data class ParentProgressDay(val date: LocalDate, val score: Int?, val hasRecord: Boolean, val archived: Boolean = false,val crying:Boolean=false) {
+internal data class ParentProgressDay(val date: LocalDate, val score: Int?, val hasRecord: Boolean, val archived: Boolean = false,val crying:Boolean=false, val completed:Int?=null) {
     val dateLabel: String get() = date.format(DateTimeFormatter.ofPattern("dd/MM"))
     val stage: Int? get() = score?.coerceIn(0, 100)?.div(10)
     val resultLabel: String get() = when {
@@ -45,5 +45,5 @@ internal fun parentProgressDays(today: LocalDate, dashboard: JSONObject): List<P
             ParentProgressRecord(date, score, archived || row.optString("status") in listOf("finalized", "sealed"), archived,com.petalquest.core.ui.failedAttitude(row))
         }
     }
-    return parentProgressDays(today, records("day_summaries", false) + records("tracker_history", true))
+    return parentProgressDays(today, records("day_summaries", false) + records("tracker_history", true)).map { it.copy(completed=com.petalquest.core.ui.mainQuestCount(dashboard,it.date.toString())) }
 }

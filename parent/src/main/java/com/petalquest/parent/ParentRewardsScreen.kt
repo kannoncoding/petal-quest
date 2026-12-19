@@ -1,5 +1,7 @@
 package com.petalquest.parent
 
+import com.petalquest.core.ui.PetalCard
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +63,10 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
  fun grantTitle(key:String,minutes:Int)=timedPrivilegeLabel(key,privileges.firstOrNull { it.rewardText("key")==key }?.rewardText("title") ?: key,minutes)
  val canAct=enabled && !loading && error==null && current!=null
  Text("Current privileges",style=MaterialTheme.typography.titleLarge)
+ PhoneAccessCard(current?.optJSONObject("phone_access"),canAct) { lock, version ->
+  propose(if(lock) "Lock phone privilege" else "Unlock phone privilege","set_phone_access",
+   JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_active",!lock).put("p_expected_version",version))
+ }
  Text("Tap to recover or lose a privilege.",style=MaterialTheme.typography.bodySmall)
  if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
  error?.let { Text(it,color=MaterialTheme.colorScheme.error);OutlinedButton(onClick=onRetry,modifier=Modifier.fillMaxWidth()) { Text("Retry rewards") } }
@@ -70,7 +76,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
    privileges.chunked(columns).forEach { row ->
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
      row.forEach { privilege ->
-      Card(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=if(privilege.optBoolean("active",false)) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+      PetalCard(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=if(privilege.optBoolean("active",false)) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(privilege.privilegeLabel(),style=MaterialTheme.typography.titleSmall)
         Text(if(privilege.optBoolean("active",false)) "Active" else "Inactive",style=MaterialTheme.typography.labelMedium)
@@ -82,8 +88,8 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
    }
   }
  }
- if(current!=null) Card(Modifier.fillMaxWidth().clickable { popup=JSONObject().put("key","skin-care").put("title","Skin Care").put("active",current.optBoolean("skincare_active",false)) }) { Column(Modifier.padding(16.dp)) { Text("Skin Care",style=MaterialTheme.typography.titleMedium); Text(if(current.optBoolean("skincare_active",false)) "Active" else "Inactive");Text("Unlocks cumulatively at 91 points or above. Counts as a privilege when losing privileges.",style=MaterialTheme.typography.bodySmall) } }
- Card(Modifier.fillMaxWidth().clickable { info=true }) { Column(Modifier.padding(16.dp)) { Text("Privileges info",style=MaterialTheme.typography.titleMedium);Text("View points table",style=MaterialTheme.typography.bodySmall) } }
+ if(current!=null) PetalCard(Modifier.fillMaxWidth().clickable { popup=JSONObject().put("key","skin-care").put("title","Skin Care").put("active",current.optBoolean("skincare_active",false)) }) { Column(Modifier.padding(16.dp)) { Text("Skin Care",style=MaterialTheme.typography.titleMedium); Text(if(current.optBoolean("skincare_active",false)) "Active" else "Inactive");Text("Unlocks cumulatively at 91 points or above. Counts as a privilege when losing privileges.",style=MaterialTheme.typography.bodySmall) } }
+ PetalCard(Modifier.fillMaxWidth().clickable { info=true }) { Column(Modifier.padding(16.dp)) { Text("Privileges info",style=MaterialTheme.typography.titleMedium);Text("View points table",style=MaterialTheme.typography.bodySmall) } }
  if(day!=null && current!=null) PetalSectionCard(title="Yesterday's recommendation") {
   Text(day.rewardText("local_date"),style=MaterialTheme.typography.titleSmall)
   Text("Yesterday's Total Points: ${day.rewardText("protected_score")} / 100",style=MaterialTheme.typography.headlineSmall)
@@ -143,7 +149,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
  Text("Coin rewards",style=MaterialTheme.typography.titleMedium)
  dashboard.rewardRows("reward_catalogue").filter { it.optBoolean("enabled",true) }.forEach { reward ->
   val price=reward.optLong("coinCost",reward.optLong("coin_cost",0L));val available=reward.rewardText("sourceStatus","Available")=="Available" && price>0;val affordable=available && coins>=price
-  FrozenCoinsOverlay(freeze) { _ -> Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(16.dp)) { Text(reward.rewardText("title"),style=MaterialTheme.typography.titleMedium);Text("${if(price>0) "$price coins" else "Price unavailable"} · ${if(!available) "Unavailable" else if(affordable) "Affordable" else "Save more coins"}") } }
+  FrozenCoinsOverlay(freeze) { _ -> PetalCard(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(16.dp)) { Text(reward.rewardText("title"),style=MaterialTheme.typography.titleMedium);Text("${if(price>0) "$price coins" else "Price unavailable"} · ${if(!available) "Unavailable" else if(affordable) "Affordable" else "Save more coins"}") } }
  }
  }
  if(current!=null) {

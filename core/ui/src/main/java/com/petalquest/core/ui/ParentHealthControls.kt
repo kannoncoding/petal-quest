@@ -141,7 +141,13 @@ fun ParentHealthControls(service: FamilyService, familyId: String, teenId: Strin
 @Composable
 fun ParentPeriodCalendar(month: YearMonth, selectedDay: LocalDate, periodRanges: org.json.JSONArray?, today: LocalDate, forecast: CycleForecastResult? = null, onDay: (LocalDate) -> Unit) {
     PetalSectionCard {
-        Row(Modifier.fillMaxWidth()) { listOf("Sun","Mon","Tue","Wed","Thu","Fri","Sat").forEach { Text(it,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall) } }
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach { weekday ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(weekday, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         val offset=month.atDay(1).dayOfWeek.value%7
         for(week in 0 until (offset+month.lengthOfMonth()+6)/7) Row(Modifier.fillMaxWidth()) {
             for(column in 0..6) {

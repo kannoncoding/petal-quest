@@ -1,5 +1,7 @@
 package com.petalquest.parent
 
+import com.petalquest.core.ui.petalCardGradient
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,13 +20,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-
-private val progressGirlArtwork = intArrayOf(
-    R.drawable.pq_girl_idle, R.drawable.pq_girl_stage_01, R.drawable.pq_girl_stage_02,
-    R.drawable.pq_girl_stage_03, R.drawable.pq_girl_stage_04, R.drawable.pq_girl_stage_05,
-    R.drawable.pq_girl_stage_06, R.drawable.pq_girl_stage_07, R.drawable.pq_girl_stage_08,
-    R.drawable.pq_girl_stage_09, R.drawable.pq_girl_stage_10,
-)
 
 @Composable
 internal fun ParentProgressHistoryCarousel(
@@ -49,15 +44,11 @@ internal fun ParentProgressHistoryCarousel(
                     items(days, key = { it.date.toString() }) { day ->
                         Box(Modifier.width(156.dp).height(220.dp)
                             .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .background(MaterialTheme.colorScheme.primaryContainer).petalCardGradient()
                             .clickable(onClickLabel = "Open results for ${day.date}") { onSelectDate(day.date.toString()) }
                             .semantics(mergeDescendants = true) { contentDescription = "${day.date}, ${day.resultLabel}. Open results and history." }) {
-                            val stage = day.stage
-                            if(day.crying) {
-                                com.petalquest.core.ui.CryingGirl(Modifier.fillMaxSize().padding(8.dp))
-                            } else if (stage != null) {
-                                Image(painterResource(progressGirlArtwork[stage]), contentDescription = null,
-                                    modifier = Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+                            if(day.crying || day.score != null) {
+                                com.petalquest.core.ui.NatalieSprite(day.score,day.completed,day.crying,Modifier.fillMaxSize().padding(8.dp))
                             } else {
                                 Text(day.resultLabel, Modifier.align(Alignment.Center).padding(16.dp),
                                     style = MaterialTheme.typography.bodyMedium,

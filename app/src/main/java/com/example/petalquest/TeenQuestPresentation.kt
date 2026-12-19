@@ -1,5 +1,7 @@
 package com.example.petalquest
 
+import com.petalquest.core.ui.PetalCard
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -49,15 +51,14 @@ internal fun teenProgressSegments(progress:TodayProgress):Pair<Int,Int> {
 }
 
 @Composable
-internal fun TeenQuestCard(task:JSONObject,corrections:List<JSONObject>,reminders:List<JSONObject>,pending:List<PendingOperation>,busy:Boolean,gradient:Boolean=false,onOpen:()->Unit) {
+internal fun TeenQuestCard(task:JSONObject,corrections:List<JSONObject>,reminders:List<JSONObject>,pending:List<PendingOperation>,busy:Boolean,onOpen:()->Unit) {
  val status=teenTaskStatus(task,corrections)
  val correction=teenTaskCorrection(task,corrections)
  val queued=teenTaskQueued(task,pending)
  val tone=if(queued) PetalStatusTone.Pending else petalStatusTone(status)
  val tint=petalStatusColor(tone)
- Card(onClick=onOpen,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
-  val cardGradient=PetalCardGradient.TeenQuests.takeIf { gradient && !busy }
-  Column(Modifier.fillMaxWidth().petalCardGradient(cardGradient).padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+ PetalCard(onClick=onOpen,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+  Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    val copy=taskDisplayCopy(task)
    Text(copy.title,style=MaterialTheme.typography.titleMedium)
    TaskDescriptionList(copy.description)

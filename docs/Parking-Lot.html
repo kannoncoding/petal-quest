@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petal Quest | Development Parking Lot</title>
+<style>
+:root{color-scheme:dark;background:#15141a;color:#f6f1f8;font:16px/1.6 Inter,system-ui,sans-serif}
+body{max-width:960px;margin:auto;padding:clamp(16px,4vw,48px)}
+h1,h2,h3{line-height:1.22;margin:0 0 .6em}
+h1{font-size:clamp(1.9rem,5vw,3rem)}
+h2{font-size:clamp(1.3rem,3.5vw,1.8rem)}
+h3{font-size:1rem;margin-top:1.3em}
+p{margin:.65em 0}
+a{color:#f7b4e4;text-underline-offset:4px}
+.muted,figcaption{color:#c2b8ca;font-size:.9rem}
+.summary,.index,.actions{display:grid;gap:.65rem}
+.summary{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));margin:1.4rem 0}
+.metric,.ticket,figure,details{border:1px solid #393141;border-radius:16px;background:#201c26;padding:1rem}
+.metric strong{display:block;font-size:1.55rem}
+.index{display:flex;flex-wrap:wrap;margin-bottom:2rem}
+.index a,.badge{background:#39253d;border-radius:20px;padding:.18rem .75rem;display:inline-block}
+.ticket{margin:1rem 0;padding:clamp(14px,3vw,28px)}
+.meta{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem}
+.badge{color:#ffcef0;font-size:.8rem;font-weight:700}
+.validation{background:#293345;color:#cee2ff}
+figure{margin:1rem 0;background:#17141d}
+figcaption{margin-top:.65rem}
+.quest{max-width:390px;border-radius:16px;background:#302638;padding:1rem}
+.actions{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:.7rem}
+.action{padding:.45rem;text-align:center;border:1px solid;border-radius:10px;font-weight:650}
+.approve{background:#234338;color:#c4ffe0}.fail{background:#462932;color:#ffc5d0}
+.return{background:#463324;color:#ffdbb2}.excuse{background:#392b52;color:#e7d4ff}
+.preview{max-width:min(100%,400px);height:auto;display:block;margin-top:1rem}
+.navsample{display:flex;gap:.5rem;flex-wrap:wrap}.navsample>*{padding:.3rem .65rem;border-radius:9px}
+.navsample strong{background:#462e4b;color:#ffcef0}
+.questrow{padding:.45rem .65rem;border-bottom:1px solid #393141}
+summary{cursor:pointer} ul{padding-left:1.35rem}
+.lab{display:grid;grid-template-columns:1fr 1fr;gap:2rem;margin:1.5rem 0}
+fieldset{border:0;padding:0;margin:0 0 .8rem;min-width:0}
+legend{color:#d1bdd6;font-size:.88rem;margin-bottom:.3rem}
+label{display:inline-flex;align-items:center;gap:.5rem;border:1px solid #514859;border-radius:12px;padding:.5rem .75rem;cursor:pointer;margin:.15rem 0}
+label:has(:checked){border-color:#ffb9e3;background:#453048}
+input{accent-color:#ffb9e3;margin:0}
+#choices label{display:flex}
+#choices span{width:24%;height:24px;border-radius:7px}
+#home{padding:clamp(14px,3vw,28px);border-radius:28px;color:var(--ink);background:color-mix(in srgb,var(--tone) 60%,var(--base));border:5px solid #443b4d}
+#home small{font-weight:bold;letter-spacing:.1em;font-size:.74rem}
+#home h2,#home h3{margin:.5rem 0}
+.sample{margin-top:1.25rem;padding:1.1rem;border-radius:16px;background:linear-gradient(var(--angle),color-mix(in srgb,var(--middle) 17%,var(--base)),var(--base))}
+.balance{display:flex;align-items:center;justify-content:space-between}
+.balance strong{display:block;font-size:2.35rem;line-height:1.2}
+#cta{text-align:center;background:var(--highlight);color:var(--base);padding:.65rem;border-radius:12px;font-weight:bold}
+#codes{font:14px/1.8 monospace}
+@media(max-width:690px){.lab{grid-template-columns:1fr;gap:.5rem}}
+.demo7{max-width:420px;margin:auto;background:#101520;border-radius:20px;padding:14px;display:grid;gap:12px;overflow-wrap:anywhere}
+.demo7 button,#confirm7 button{background:#543142;color:#ffd5dc;border:0;border-radius:22px;padding:12px 20px;font:inherit;font-weight:650;cursor:pointer}
+.demo7 .wide{background:linear-gradient(125deg,#633375,#23486c);font-size:1.25rem;padding:22px;color:white}
+.line7{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.line7 b,.row7,.summary7,#cycleDemo,#confirm7{border-radius:14px;background:linear-gradient(145deg,#283e56,#20273d);padding:14px;border:0;color:#f5f7fc}
+.line7 b{flex:1;text-align:center;font-size:.85rem}
+.summary7{background:linear-gradient(135deg,#174c44,#172a37)}
+.summary7 strong{font-size:1.45rem}.ok7{color:#a5f3ce}.row7 .line7{margin-top:6px}.demo7 small{color:#cad6eb}
+#confirm7::backdrop{background:#000a}#confirm7 button:first-child{background:#26364c;color:white}
+</style>
+<header>
+  <h1>Petal Quest — Development Parking Lot</h1>
+  <p class="muted">Pruebas familiares · 18 de diciembre de 2026</p>
+  <div class="summary">
+    <div class="metric"><strong>3</strong> En validación</div>
+    <div class="metric"><strong>3</strong> Entregados en v2</div>
+    <div class="metric"><strong>4</strong> Cerrados y archivados</div>
+    <div class="metric"><strong>8</strong> En validación v3.0</div><div class="metric"><strong>PQ-019</strong> Próximo ID</div>
+  </div>
+</header>
+<nav class="index" aria-label="Índice de tickets"><a href="#pq-011">v3.0 · Levels</a><a href="#pq-008">008 · Phone Locked</a><a href="#pq-009">009 · Historial</a><a href="#pq-010">010 · Recordatorios</a></nav>
+<main>
+<h2>v3.0 · Adventure Levels</h2>
+<p class="muted">Implementado en v3.0 · Validación pendiente. Los ejemplos originales se conservan como referencia. <a href="Adventure-Levels.md">Tabla definitiva</a></p>
+<article class="ticket" id="pq-011"><h3>PQ-011 — Adventure Level</h3><span class="badge">Ambas</span><p>Empezar en Level 0 sin acreditar días anteriores. Objetivo de diseño de aproximadamente un año para alcanzar Level 50. Conservar XP, monedas, historial y evolución diaria por separado.</p></article>
+<article class="ticket" id="pq-012"><h3>PQ-012 — Level Quests</h3><span class="badge">Ambas</span><p>Level 1 requiere aprobar Morning, Afternoon y Night Attitude Check en un mismo día. Level 2 añade un día de 90 puntos o más. Acumular días, actitudes y envíos propios. [Tabla completa](Adventure-Levels.md)</p></article>
+<article class="ticket" id="pq-013"><h3>PQ-013 — Independence</h3><span class="badge">Ambas</span><p>Contar una sola vez cada quest enviada por Natalie y aprobada. Una aprobación directa de Parent conserva los puntos normales y aporta cero al requisito de envíos propios.</p></article>
+<article class="ticket" id="pq-014"><h3>PQ-014 — Level Down y reconquista</h3><span class="badge">Ambas</span><p>Aplicar la tabla al finalizar el día. Recalcular ante correcciones sin duplicar pérdidas. Para volver a subir, repetir los requisitos normales de cada nivel perdido. Sin recuperación automática por día satisfactorio.</p><figure><div class="demo7"><div class="line7">90–100 · 0 niveles</div><div class="line7">85–89 · −1 niveles</div><div class="line7">75–84 · −2 niveles</div><div class="line7">60–74 · −3 niveles</div><div class="line7">0–59 · −4 niveles</div><strong>−1 adicional por cada actitud fallida</strong><small>Máximo de 5 niveles perdidos por día. Mínimo Level 0.</small></div><figcaption>Ejemplo propuesto · Al bajar de 5 a 3, repetir primero el tramo 3 → 4 y después 4 → 5 con progreso nuevo. Pendiente confirmar si se repite el tramo o el acumulado completo.</figcaption></figure></article>
+<article class="ticket" id="pq-015"><h3>PQ-015 — Level Up Rewards</h3><span class="badge">Ambas</span><p>Combinar coins, beneficios reales y cosméticos. Otorgar cada premio de nivel una sola vez para evitar duplicados al reconquistar.</p></article>
+<article class="ticket" id="pq-016"><h3>PQ-016 — Next Level</h3><span class="badge">Teen</span><p>Mostrar el diálogo en cada apertura, incluido el regreso desde segundo plano. Mostrar nivel actual, próxima meta, progreso por requisito y premio. Permitir cerrarlo y volver a consultarlo desde Home. Evitar repetirlo por refrescos de datos.</p><figure><div class="demo7"><small>LEVEL 0 · NEXT LEVEL 1</small><strong>Complete all three attitude checks today</strong><div class="row7">✓ Morning Attitude Check</div><div class="row7">○ Afternoon Attitude Check</div><div class="row7">○ Night Attitude Check</div><div class="action approve">Continue Adventure</div></div><figcaption>Ejemplo visual con progreso ficticio</figcaption></figure></article>
+<article class="ticket" id="pq-017"><h3>PQ-017 — Rangos y cosméticos</h3><span class="badge">Teen</span><p>Insignias equipables separados de los nueve sprites diarios.</p></article>
+<article class="ticket" id="pq-018"><h3>PQ-018 — Historial de niveles</h3><span class="badge">Parent</span><p>Historial con nivel actual, máximo alcanzado, requisitos, pérdidas y recompensas. Parent confirma beneficios sin editar niveles.</p></article>
+<h2>v2.5 · Validación</h2>
+<p class="muted">v2.5 · Implementación Android y pruebas locales · Pendiente validación en dispositivos · Las maquetas usan datos ficticios y solo cambian en esta página.</p>
+<article class="ticket" id="pq-008">
+<h2>PQ-008 — Phone Locked / Phone Unlocked</h2>
+<div class="meta"><span class="badge">Validación v2.5</span>Parent y Teen · Rewards · Cycle</div>
+<p>Mostrar el acceso al teléfono como un privilegio destacado. Si Natalie no tiene acceso, evitar que un período abierto siga acumulando días sin confirmar.</p>
+<figure>
+<div class="demo7">
+<button id="phoneDemo" class="wide">🔒 Phone Locked</button>
+<div class="line7"><b>WhatsApp +15m</b><b>TV 30mins</b></div>
+<div id="cycleDemo" aria-live="polite">Teen · Registro en pausa</div>
+</div>
+<figcaption>Toca el botón para alternar entre los dos estados de ejemplo. El diálogo del ciclo solo aparece en Teen.</figcaption>
+</figure>
+<h3>Criterios de aceptación</h3>
+<ul><li>En ambas apps, el botón ocupa todo el ancho y es más alto que los demás privilegios. Muestra exactamente Phone Locked o Phone Unlocked.</li>
+<li>Si está bloqueado, requiere siete días de buena actitud para poder habilitarlo. El estado coincide en ambos dispositivos.</li>
+<li>Si existe un período en curso al bloquearse, Teen conserva los registros anteriores y deja de extender el rango. La pausa no marca el período como terminado.</li>
+<li>Al desbloquear, Teen pide confirmar las fechas y si continúa en curso después de autenticar el acceso a Cycle. Al cancelar, mantiene la pausa. Sin período pausado no aparece el diálogo.</li>
+<li>Evitar duplicados al volver a sincronizar. No mostrar datos del ciclo en Rewards ni ampliar los permisos para compartirlos.</li></ul>
+<p><strong>Regla confirmada</strong> · Parent activa el bloqueo y confirma el desbloqueo en un diálogo. Se requieren siete días consecutivos finalizados después del bloqueo con todas las actitudes aprobadas o excusadas. El privilegio se administra dentro de Petal Quest.</p>
+</article>
+<article class="ticket" id="pq-009">
+<h2>PQ-009 — Simplificar Results &amp; History</h2>
+<div class="meta"><span class="badge">Validación v2.5</span>Parent · Home → Carrusel → Results &amp; History</div>
+<p>Al tocar el sprite de un día anterior, mostrar una sola vez la fecha y resumir cada quest sin repetir datos del calendario ni de configuración.</p>
+<figure><div class="demo7">
+<div class="summary7"><b>Jueves 17 de Diciembre 2026</b><p>Total Points of the Day: <strong>90</strong></p><b class="ok7">✓ Passed Day — Good Day</b><br><small>Seals on Saturday 19, December 2026</small></div>
+<div class="row7"><b>Morning Attitude Check</b><div class="line7"><span>12 points</span><strong class="ok7">Approved</strong></div></div>
+<div class="row7"><b>Afternoon Check 1</b><div class="line7"><span>10 points</span><strong style="color:#ffcd9b">Returned</strong></div><small>Review note · Check the lunchbag.</small></div>
+</div><figcaption>Ejemplo de resumen y dos tarjetas, con y sin nota.</figcaption></figure>
+<h3>Criterios de aceptación</h3>
+<ul><li>La tarjeta principal contiene únicamente la fecha en español, Total Points of the Day con el valor del día, el tipo de día existente y la fecha de sellado en inglés con el formato mostrado.</li>
+<li>Una tarjeta de ancho completo por quest con título, puntos y estado. Incluir la nota únicamente si tiene contenido. Omitir valores nulos, vacíos y None.</li>
+<li>Eliminar la fecha repetida y el texto Rule effective original schedule. Conservar el orden, los colores de estado y el acceso al día seleccionado. Permitir varias líneas para notas largas.</li>
+<li>Usar los valores históricos sin recalcular saldos ni cambiar la fecha de sellado.</li></ul>
+</article>
+<article class="ticket" id="pq-010">
+<h2>PQ-010 — Eliminar recordatorios en cualquier estado</h2>
+<div class="meta"><span class="badge">Validación v2.5</span>Parent y Teen · Reminders</div>
+<p>Permitir que quien tenga permiso de eliminación borre un recordatorio incluso si ya se completó o está en revisión.</p>
+<figure><div class="demo7" id="deleteDemo">
+<div class="row7"><b>Return library book</b><p>High School · Approved</p><button onclick="document.getElementById('confirm7').showModal()">Delete</button></div></div>
+<dialog id="confirm7"><form method="dialog"><b>Delete reminder?</b><p>Return library book</p><div class="line7"><button value="cancel">Cancel</button><button value="ok">OK</button></div></form></dialog>
+<figcaption>Prueba Delete y confirma con OK o cancela para conservar el ejemplo.</figcaption></figure>
+<h3>Criterios de aceptación</h3>
+<ul><li>Permitir eliminar en todos los estados, incluidos pendiente, enviado, aprobado, devuelto, excusado y rechazado.</li>
+<li>Pedir confirmación identificando el recordatorio. Solo OK elimina. Cancelar, cerrar o volver conserva el registro y sus alertas.</li>
+<li>Tras confirmar, retirar el elemento de las listas y cancelar sus avisos pendientes. Las copias compartidas deben reflejar la eliminación al sincronizar.</li>
+<li>Comprobar doble toque, pérdida de conexión y reconexión sin resucitar el recordatorio ni generar avisos tardíos.</li></ul>
+<p><strong>Permisos vigentes</strong> · Conservar los permisos actuales de Parent y Teen, incluidas las vistas de solo lectura y las solicitudes de eliminación que requieren aprobación.</p>
+</article>
+<script>
+const phoneDemo=document.getElementById('phoneDemo'), cycleDemo=document.getElementById('cycleDemo');
+phoneDemo.onclick=()=>{
+ const unlocked=phoneDemo.textContent.includes('Locked');
+ phoneDemo.textContent=unlocked?'🔓 Phone Unlocked':'🔒 Phone Locked';
+ cycleDemo.innerHTML=unlocked?'<b>Teen · Confirm cycle dates</b><p>Start date · Dec 14<br>End date · Dec 17<br>Still ongoing? · Yes / No</p>':'Teen · Registro en pausa';
+};
+const confirm7=document.getElementById('confirm7'),deleteDemo=document.getElementById('deleteDemo'),original7=deleteDemo.innerHTML;
+confirm7.onclose=()=>{
+ if(confirm7.returnValue!=='ok')return;
+ confirm7.returnValue='';
+ deleteDemo.innerHTML='<span role="status">Reminder deleted</span> <button>Reiniciar ejemplo</button>';
+ deleteDemo.querySelector('button').onclick=()=>{deleteDemo.innerHTML=original7};
+};
+</script>
+<details><summary>Archivado · PQ-007 · Paletas v2.4</summary><article class="ticket" id="pq-007">
+  <div class="meta"><span class="badge">Archivado</span>Teen y Parent · Implementado en v2.4</div>
+  <h2>PQ-007 — Selector de paletas</h2>
+  <p>Diseño aprobado en Figma e implementado en Android v2.4. Parent instalada en Samsung. Validación completa en dispositivos sin documentar. La selección en este prototipo es temporal. <a href="https://www.figma.com/design/lhYYwx0daa7X0u4HdLVSmc/?node-id=21-409">Ver diseño en Figma</a> · <a href="https://www.figma.com/proto/lhYYwx0daa7X0u4HdLVSmc/Petal-Quest?page-id=20-710&amp;node-id=21-409">Reproducir prototipo</a></p>
+  <div class="lab">
+    <div>
+      <fieldset><legend>Aplicación</legend><label><input type="radio" name="app" checked>Teen</label><label><input type="radio" name="app" value="parent">Parent</label></fieldset>
+      <fieldset><legend>Modo</legend><label><input type="radio" name="mode" checked>Claro</label><label><input type="radio" name="mode" value="dark">Oscuro</label></fieldset>
+      <fieldset id="choices"><legend>Paleta</legend></fieldset>
+    </div>
+    <div id="home" aria-live="polite" lang="en">
+      <small id="role"></small>
+      <h2 id="welcome"></h2>
+      <div class="sample balance"><div>Available coins<strong>850</strong>Gold</div><img src="../core/ui/src/main/res/drawable-nodpi/pq_coin_gold.webp" alt="" width="78" height="78"></div>
+      <div class="sample">
+        <small id="state"></small>
+        <h3>Afternoon Check 1</h3>
+        <p id="progress"></p>
+        <div id="cta"></div>
+      </div>
+    </div>
+  </div>
+  <p id="codes"></p>
+  <p class="muted">Los tonos ilegibles en las referencias se aproximaron. Obsidian Pine usa un degradado diagonal. Ghost incluye un acento adicional.</p>
+  <h3>Criterios de aceptación</h3>
+  <ul><li>Validar en dispositivos las 20 combinaciones de paleta, aplicación y modo. Revisar contraste de texto, iconos, acciones y estados sobre los degradados.</li>
+  <li>Verificar que Appearance ofrece las cinco opciones sin sustituir la paleta actual de Teen ni Green y Blue &amp; Purple de Parent. Comprobar Light, Dark y Follow system.</li>
+  <li>Mantener la elección al reabrir cada app y permitir volver a la paleta original.</li></ul>
+</article>
+<script>
+const palettes = [
+  ["Ghost","001625 00597D 0088AC 00B7DA BDEBF3","63E5FF"],
+  ["Midnight Bloom","0A0A1F 2A1650 7B2CBF E05297 FFC2E0"],
+  ["Watermelon","FFE3E3 FF8FA3 FF4D6D 6FCF8B 1F7A4C"],
+  ["Obsidian Pine","E8EFEA 8FA89B 1E4D45 0B1F1C"],
+  ["Mango Tango","FFF1B8 FFC24B FF8A3D F2555D 8E1F4A"]
+];
+const byId = id => document.getElementById(id);
+palettes.forEach(([name, hex], index) => {
+  const label = document.createElement("label");
+  label.innerHTML = '<input type="radio" name="palette" value="'+index+'"><span></span>'+name;
+  label.querySelector("input").checked = index === 0;
+  label.querySelector("span").style.background = "linear-gradient("+(index===3?135:90)+"deg,#"+hex.split(" ").join(",#")+")";
+  byId("choices").append(label);
+});
+function preview(){
+  const selected = name => document.querySelector('input[name="'+name+'"]:checked').value;
+  const parent = selected("app")==="parent";
+  const dark = selected("mode")==="dark";
+  const index = Number(selected("palette"));
+  const [name,hex,accent] = palettes[index];
+  const colors = hex.split(" ").map(value=>"#"+value);
+  const deep = index<2 ? colors[0] : colors.at(-1);
+  const pale = index<2 ? colors.at(-1) : colors[0];
+  const style = byId("home").style;
+  style.setProperty("--base",dark?"#0B1019":"#ffffff");
+  style.setProperty("--ink",dark?"#ffffff":"#101321");
+  style.setProperty("--tone",dark?deep:pale);
+  style.setProperty("--highlight",dark?(accent?"#"+accent:pale):deep);
+  style.setProperty("--middle",colors[2]);
+  style.setProperty("--angle",index===3?"135deg":"90deg");
+  byId("role").textContent = "PETAL QUEST  /  "+(parent?"PARENT":"TEEN");
+  byId("welcome").textContent = parent?"Family overview":"Hi, Natalie!";
+  byId("state").textContent = parent?"READY FOR REVIEW":"IN PROGRESS";
+  byId("progress").textContent = parent?"Natalie · 3 tasks submitted":"2 of 3 tasks complete";
+  byId("cta").textContent = parent?"Review quest":"Continue quest";
+  byId("codes").textContent = name+"  ·  "+colors.join("  ")+(accent?"  ·  Acento #"+accent:"");
+}
+byId("pq-007").addEventListener("change",preview);
+preview();
+</script>
+</details><details><summary>Entregados en v2</summary>
+<article class="ticket" id="pq-003">
+  <h2>PQ-003 — Excuse a Quest from Parent Review</h2>
+  <div class="meta"><span class="badge">Entregado en v2</span><span class="muted">Parent · Review · Acciones de quest</span></div>
+  <p class="muted">Solicitud del 5 dic 2026</p>
+  <h3>Problema</h3>
+  <p>La tarjeta de revisión ofrece Approve, Return y Fail. Desde esa misma tarjeta también se necesita excusar el quest.</p>
+  <h3>Comportamiento esperado</h3>
+  <p>Donde actualmente aparecen las decisiones del quest, mostrar cuatro acciones en dos filas.</p>
+  <figure>
+    <div class="quest">
+      <strong>Afternoon Check 1</strong>
+      <div class="actions" aria-label="Approve y Fail en la primera fila. Return y Excuse en la segunda">
+        <span class="action approve">Approve</span><span class="action fail">Fail</span>
+        <span class="action return">Return</span><span class="action excuse">Excuse</span>
+      </div>
+    </div>
+    <figcaption>Maqueta de la tarjeta. El orden y las etiquetas son los solicitados. Los colores son ilustrativos.</figcaption>
+  </figure>
+  <h3>Criterios de aceptación</h3>
+  <ul>
+    <li>La primera fila muestra <strong>Approve</strong> y <strong>Fail</strong>, de izquierda a derecha.</li>
+    <li>La segunda fila muestra <strong>Return</strong> y <strong>Excuse</strong>, de izquierda a derecha.</li>
+    <li>El padre puede completar la acción Excuse desde la tarjeta y ver el estado Excused al volver a Review.</li>
+    <li>Approve, Fail y Return conservan sus flujos actuales. Las cuatro etiquetas se leen completas en pantallas estrechas.</li>
+  </ul>
+  <details><summary>Ver captura de referencia de Parent Review</summary>
+    <img class="preview" src="phase12/v10-visual-qa/parent-review.png" alt="Captura de una versión anterior de Parent Review">
+    <p class="muted">Captura histórica de QA para ubicar la pantalla.</p>
+  </details>
+</article>
+<article class="ticket" id="pq-004">
+  <h2>PQ-004 — Rebalance Coin Earnings and Reward Prices</h2>
+  <div class="meta"><span class="badge">Entregado en v2</span><span class="muted">Teen y Parent · Rewards · Economía</span></div>
+  <p class="muted">Solicitud del 6 dic 2026</p>
+  <h3>Problema</h3>
+  <p>Natalie acumula coins más rápido de lo esperado para los precios actuales de las recompensas.</p>
+  <h3>Cambio aplicado en v2</h3>
+  <p>Se redujeron las ganancias de coins un 18 % con los precios actuales como base.</p>
+  <figure>
+    <div class="quest"><div class="questrow">Antes <strong>100 coins</strong></div><div class="questrow">En v2 <strong>82 coins</strong></div></div>
+    <figcaption>Ejemplo de la reducción del 18 %.</figcaption>
+  </figure>
+  <h3>Criterios de aceptación</h3>
+  <ul>
+    <li>Documentar el porcentaje elegido, la regla de redondeo y los precios de prueba antes de iniciar.</li>
+    <li>Verificar que Teen y Parent muestran el mismo precio y la misma ganancia de coins para una operación equivalente.</li>
+    <li>Comparar con el ritmo anterior cuántos días toma alcanzar recompensas representativas y registrar el resultado de la prueba.</li>
+  </ul>
+</article>
+<article class="ticket" id="pq-005">
+  <h2>PQ-005 — Show the Coin Sprite on Home</h2>
+  <div class="meta"><span class="badge">Entregado en v2</span><span class="muted">Teen y Parent · Home · Coins</span></div>
+  <p class="muted">Solicitud del 6 dic 2026 · Énfasis en Teen</p>
+  <h3>Comportamiento esperado</h3>
+  <p>Mostrar en Home el sprite del rango que corresponde al saldo disponible de coins de Natalie, junto al saldo y visible desde la pantalla principal de ambas apps.</p>
+  <figure>
+    <img class="preview" src="phase12/growth-art-review/teen-coins.png" alt="Referencia visual de coins en Petal Quest Teen">
+    <figcaption>Referencia del arte existente. La ubicación solicitada es Home.</figcaption>
+  </figure>
+  <h3>Criterios de aceptación</h3>
+  <ul>
+    <li>El saldo y su sprite son visibles al abrir Home en Teen y Parent.</li>
+    <li>Ambas apps reutilizan los sprites y rangos existentes. El icono refleja el rango correspondiente al saldo mostrado.</li>
+    <li>Al ganar o gastar coins y cruzar un umbral, Home muestra el sprite del nuevo rango al actualizar el saldo.</li>
+  </ul>
+</article>
+</details><details><summary>Tickets cerrados</summary>
+<article class="ticket" id="pq-006">
+  <h2>PQ-006 — Subtle Card Gradients</h2>
+  <div class="meta"><span class="badge">Cerrado</span><span class="muted">Teen y Parent · Tarjetas · Estilo visual</span></div>
+  <p class="muted">Entrega verificada en el código compartido el 11 dic 2026. <a href="../core/ui/src/main/java/com/petalquest/core/ui/PetalDesign.kt">PetalDesign.kt</a> define petalCardGradient() y <a href="../core/ui/src/main/java/com/petalquest/core/ui/PetalCoinBalance.kt">PetalCoinBalance.kt</a> lo aplica al saldo.</p>
+  <h3>Comportamiento esperado</h3>
+  <p>Dar profundidad a las tarjetas con un degradado suave entre tonos cercanos de la paleta de cada app.</p>
+  <figure><div class="quest" style="background:linear-gradient(145deg,#362b41,#282332)"><strong>Afternoon Check 1</strong><p>3 tareas</p></div><figcaption>Maqueta ilustrativa de intensidad y contraste.</figcaption></figure>
+  <h3>Criterios de aceptación</h3>
+  <ul><li>El degradado se percibe como un cambio sutil en temas claro y oscuro de ambas apps.</li><li>El texto, los iconos y los botones siguen siendo legibles. Los colores de estado siguen siendo distinguibles.</li></ul>
+</article>
+<ul><li>PQ-001 · Optional Labels and Quest Ordering</li><li>PQ-002 · Rewards &amp; Achievements Navigation</li></ul></details>
+</main>
+</html>
