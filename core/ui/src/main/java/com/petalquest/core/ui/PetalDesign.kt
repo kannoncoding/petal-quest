@@ -150,14 +150,16 @@ fun PetalTheme(role: PetalRole = PetalRole.Teen, darkTheme: Boolean = preferredD
 
 @Composable
 fun PetalScreenHeader(title: String, subtitle: String? = null, eyebrow: String? = null, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            eyebrow?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(title, color = LocalThemeColors.current?.primary ?: LocalContentColor.current,
-                style = if (LocalPetalRole.current == PetalRole.Teen) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=10.dp)) {
+        Text(eyebrow ?: "PETAL QUEST", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = MaterialTheme.colorScheme.onSurface,
+                    style = if (LocalPetalRole.current == PetalRole.Teen) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineMedium)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            trailing()
         }
-        trailing()
     }
 }
 
@@ -167,7 +169,7 @@ fun PetalSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+    Surface(modifier.fillMaxWidth().glassRim(RoundedCornerShape(24.dp)), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .60f)) {
         Column(Modifier.petalCardGradient().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
             content()
@@ -178,7 +180,7 @@ fun PetalSectionCard(
 @Composable
 fun PetalCard(
     modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.medium,
+    shape: Shape = RoundedCornerShape(24.dp),
     colors: CardColors = CardDefaults.cardColors(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -195,7 +197,7 @@ fun PetalCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = MaterialTheme.shapes.medium,
+    shape: Shape = RoundedCornerShape(24.dp),
     colors: CardColors = CardDefaults.cardColors(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -212,7 +214,7 @@ fun PetalCard(
 
 @Composable
 private fun Modifier.petalCardSurface(shape: Shape, containerColor: Color): Modifier =
-    clip(shape).background(containerColor).petalCardGradient()
+    glassRim(shape).background(containerColor.copy(alpha = containerColor.alpha * .62f)).petalCardGradient()
 
 @Composable
 fun Modifier.petalCardGradient(): Modifier {
@@ -238,7 +240,8 @@ fun Modifier.petalCardGradient(): Modifier {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = direction * halfLength
         val brush = Brush.linearGradient(colors, start = center - radius, end = center + radius)
-        onDrawBehind { drawRect(brush) }
+        val sheen = Brush.linearGradient(listOf(Color.White.copy(alpha = if (dark) .115f else .54f), Color.Transparent, Color.White.copy(alpha = .04f)))
+        onDrawBehind { drawRect(brush); drawRect(sheen) }
     }
 }
 
@@ -251,72 +254,6 @@ fun PetalStatusBadge(text: String, tone: PetalStatusTone = PetalStatusTone.Neutr
 }
 
 data class PetalNavItem(val key: String, val label: String, val iconRes: Int)
-
-@Composable
-fun PetalNavigationBar(
-    items: List<PetalNavItem>,
-    selectedKey: String,
-    onSelect: (String) -> Unit,
-) {
-    val style = MaterialTheme.typography.labelSmall
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val widths = items.map { item ->
-        with(density) {
-            measurer.measure(item.label, style = style, maxLines = 1, softWrap = false)
-                .size.width.toDp()
-        }.plus(16.dp).coerceAtLeast(48.dp)
-    }
-    val scroll = rememberScrollState()
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-        ) {
-            val spacing = 2.dp
-            val equalWidth = if (items.isEmpty()) 0.dp
-                else (maxWidth - spacing * (items.size - 1)) / items.size
-            val fits = widths.all { it <= equalWidth }
-            Row(
-                Modifier.fillMaxWidth().selectableGroup()
-                    .then(if (fits) Modifier else Modifier.horizontalScroll(scroll)),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-            ) {
-                items.forEachIndexed { index, item ->
-                    val selected = selectedKey == item.key
-                    val teenQuests = LocalPetalRole.current == PetalRole.Teen && item.key == "Quests"
-                    Surface(
-                        modifier = if (fits) Modifier.weight(1f) else Modifier.width(widths[index]),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Column(
-                            Modifier.selectable(selected, role = Role.Tab, onClick = { onSelect(item.key) })
-                                .heightIn(min = 64.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                        ) {
-                            Icon(
-                                painterResource(if (teenQuests) R.drawable.pq_nav_sword else item.iconRes), contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                                tint = if (selected && teenQuests) Color.Unspecified
-                                    else if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                item.label, style = style, maxLines = 1, softWrap = false,
-                                textAlign = TextAlign.Center,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 
 @Composable
 fun PetalActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, secondary: Boolean = false) {

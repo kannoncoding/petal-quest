@@ -70,9 +70,9 @@ fun PetalCoinBalance(label: String, coins: Long?, onOpenRewards: () -> Unit) {
     }
     Surface(
         onClick = onOpenRewards,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = colors.primaryContainer,
+        modifier = Modifier.fillMaxWidth().glassRim(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        color = colors.primaryContainer.copy(alpha=.62f),
     ) {
         Row(
             Modifier.fillMaxWidth().petalCardGradient().padding(16.dp),

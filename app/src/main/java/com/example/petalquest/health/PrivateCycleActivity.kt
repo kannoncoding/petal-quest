@@ -1,5 +1,7 @@
 package com.example.petalquest.health
 
+import com.petalquest.core.ui.petalAmbient
+import com.petalquest.core.ui.petalArrival
 import com.petalquest.core.ui.PetalCard
 
 import android.app.KeyguardManager
@@ -260,7 +262,7 @@ class PrivateCycleActivity : ComponentActivity() {
         TextButton(onClick={passphrase="";plan=null;choices=emptyMap();importTarget=null;importReady=false}) { Text("Cancel import") }
     }
     @Composable private fun ControlsScreen() {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().petalAmbient().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             PetalScreenHeader("Device controls & recovery",trailing={TextButton(onClick={goToday()}){Text("Close")}})
             if(status.isNotBlank()) Text(status)
 
@@ -288,10 +290,10 @@ class PrivateCycleActivity : ComponentActivity() {
     }
     @Composable private fun Screen() {
         BackHandler { goToday() }
-        if (busy && !importReady) { Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) { CircularProgressIndicator(); Text(busyLabel) }; return }
+        if (busy && !importReady) { Column(Modifier.fillMaxSize().petalAmbient().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) { CircularProgressIndicator(); Text(busyLabel) }; return }
         if(controlsRoute) { ControlsScreen(); return }
         if(!unlocked) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
+            Box(Modifier.fillMaxSize().petalAmbient().windowInsetsPadding(WindowInsets.safeDrawing),contentAlignment=Alignment.Center) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally) {
                     Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle_lock_shine),"Unlock cycle with phone lock",Modifier.size(240.dp).clickable(role=Role.Button) { authenticate() })
                     if(status.isNotBlank()) Text(status,modifier=Modifier.padding(24.dp))
@@ -320,7 +322,7 @@ class PrivateCycleActivity : ComponentActivity() {
                 vault.savePeriod(generation, saved)
             }) status = "Period dates saved on this phone. Open Calendar to see the recorded range."
         }
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize().petalAmbient().windowInsetsPadding(WindowInsets.safeDrawing)) {
             PetalScreenHeader("My cycle",trailing={TextButton(onClick={goToday()}){Text("Close")}})
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
 

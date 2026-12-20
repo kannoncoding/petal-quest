@@ -1,6 +1,12 @@
 package com.petalquest.core.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +50,7 @@ fun mainQuestCount(data: JSONObject, date: String, projected: Boolean = false, q
 }
 
 @Composable
-fun NatalieSprite(score: Int?, completed: Int?, crying: Boolean, modifier: Modifier) {
+fun NatalieSprite(score: Int?, completed: Int?, crying: Boolean, modifier: Modifier, inset: Int = 0, floral: Boolean = true) {
     val stage = natalieStage(score,completed,crying)
     val description = when(stage) {
         0 -> "Getting ready"
@@ -52,5 +58,15 @@ fun NatalieSprite(score: Int?, completed: Int?, crying: Boolean, modifier: Modif
         8 -> "Crying · failed attitude check"
         else -> "Warrior level $stage of 6"
     }
-    Image(painterResource(artwork[stage]),description,modifier,contentScale=ContentScale.Fit)
+    Box(modifier.clip(RoundedCornerShape(if (inset == 12) 32.dp else 24.dp))) {
+        if (floral) Image(painterResource(R.drawable.pq_floral), null, Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop, alpha = .30f, colorFilter = floralFilter)
+        Image(painterResource(artwork[stage]), description, Modifier.fillMaxSize().padding(inset.dp),
+            contentScale = ContentScale.Fit)
+    }
 }
+
+internal val floralFilter = ColorFilter.colorMatrix(ColorMatrix().apply {
+    setToSaturation(.85f)
+    for (row in 0..2) for (col in 0..2) this[row,col] = this[row,col] * .78f
+})

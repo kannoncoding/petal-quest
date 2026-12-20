@@ -30,6 +30,7 @@ fun ReminderReviewScreen(member:Membership,teenId:String,session:Session,service
  val context=LocalContext.current
  val prefs=remember(session.generation,member.familyId,teenId) { context.getSharedPreferences("reminder-reviews-${session.generation}-${member.familyId}-$teenId",Context.MODE_PRIVATE) }
  val deletes=remember(session.generation) { context.getSharedPreferences("reminder-deletes-${session.generation}",Context.MODE_PRIVATE) }
+ var removalNotice by remember(deletes,teenId,date) { mutableStateOf(false) }
  var queued by remember(deletes) { mutableStateOf(deletes.getString("pending",null)) }
  var routinesForDate by remember(teenId,date) { mutableStateOf<List<JSONObject>?>(null) }
  var requested by remember(teenId) { mutableStateOf(emptySet<String>()) }
@@ -61,6 +62,17 @@ fun ReminderReviewScreen(member:Membership,teenId:String,session:Session,service
   val school=service.rpc("list_school_items",token(),JSONObject().put("p_family_id",member.familyId).put("p_teen_id",teenId))
   guard()
   check(listOf(result,school).all { it.optString("family_id")==member.familyId && it.optString("teen_id")==teenId }) { "Family selection changed." }
+  // Release rejected removals only after fetching the current records
+  val rejected=withContext(Dispatchers.IO) {
+   synchronized(deletes) {
+    if(deletes.getBoolean("blocked",false)) {
+     val saved=deletes.getString("pending",null)?.let { JSONObject(it) }
+     saved!=null && saved.optString("p_family_id")==member.familyId &&
+      saved.optString("p_teen_id")==teenId && deletes.edit().remove("pending").remove("blocked").commit()
+    } else false
+   }
+  }
+  if(rejected) removalNotice=true
   queued=deletes.getString("pending",null)
   routinesForDate=if(result.has("routines")) rows(result,"routines") else null
   requested=rows(school,"changes").filter { it.optString("status")=="pending" }.map { it.getString("item_id") }.toSet()
@@ -95,6 +107,10 @@ fun ReminderReviewScreen(member:Membership,teenId:String,session:Session,service
   Text("A saved reminder decision needs confirmation.")
   TextButton(enabled=!busy,onClick={run(syncAfter=true) {send(JSONObject(pending!!))}}){Text("Retry saved decision")}
   if(prefs.getBoolean("blocked",false))TextButton(enabled=!busy,onClick={prefs.edit().remove("pending").remove("blocked").apply();pending=null}){Text("Dismiss rejected request")}
+ }
+ if(removalNotice) PetalSectionCard {
+  Text("Removal was not confirmed. The list is up to date. Select the reminder again if it still appears.")
+  TextButton(onClick={removalNotice=false}) { Text("Dismiss") }
  }
  if(queued!=null) PetalSectionCard {
   if(deletes.getBoolean("blocked",false)) {
@@ -137,10 +153,12 @@ fun ReminderReviewScreen(member:Membership,teenId:String,session:Session,service
      else args.put("p_action","delete").put("p_kind","routine").put("p_local_date",date)
       .put("p_expected_version",review?.getInt("version") ?: 0).put("p_note",JSONObject.NULL)
      run(syncAfter=true) {
+      guard()
       val saved=args.toString()
       withContext(Dispatchers.IO) { synchronized(deletes) {
        check(!deletes.contains("pending") && deletes.edit().putString("pending",saved).commit())
       } }
+      removalNotice=false
       queued=saved
       checkNotNull(FamilySync.get()).sendPendingRemoval(session)
       load()

@@ -48,7 +48,7 @@ internal fun ParentProgressHistoryCarousel(
                             .clickable(onClickLabel = "Open results for ${day.date}") { onSelectDate(day.date.toString()) }
                             .semantics(mergeDescendants = true) { contentDescription = "${day.date}, ${day.resultLabel}. Open results and history." }) {
                             if(day.crying || day.score != null) {
-                                com.petalquest.core.ui.NatalieSprite(day.score,day.completed,day.crying,Modifier.fillMaxSize().padding(8.dp))
+                                com.petalquest.core.ui.NatalieSprite(day.score,day.completed,day.crying,Modifier.fillMaxSize(), inset = 8)
                             } else {
                                 Text(day.resultLabel, Modifier.align(Alignment.Center).padding(16.dp),
                                     style = MaterialTheme.typography.bodyMedium,

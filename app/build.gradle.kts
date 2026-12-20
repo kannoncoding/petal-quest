@@ -14,8 +14,8 @@ android {
         applicationId = "petalquest.teen"
         minSdk = 24
         targetSdk = 37
-        versionCode = 30
-        versionName = "3.0"
+        versionCode = 34
+        versionName = "3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

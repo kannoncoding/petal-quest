@@ -78,7 +78,7 @@ internal fun TeenRewardsContent(state:JSONObject?,loading:Boolean=false,error:St
  if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
  if(error!=null) { Text(error,color=MaterialTheme.colorScheme.error);OutlinedButton(onClick=onRetry) { Text("Retry rewards") } }
  val current=state.takeIf { error==null }
- PhoneAccessCard(current?.optJSONObject("phone_access"),enabled = !loading)
+ PhoneAccessCard(current?.optJSONObject("phone_access"), !loading, loading, onRetry)
  val privileges=current?.optJSONArray("privileges")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filterNot { currentPrivilegeTitle(it.optString("key"),it.optString("title"))=="Skin Care" }.sortedBy { it.optInt("position") } }.orEmpty()
  BoxWithConstraints(Modifier.fillMaxWidth()) {
   val columns=if(LocalDensity.current.fontScale>=1.5f) 1 else if(maxWidth>=400.dp) 3 else 2

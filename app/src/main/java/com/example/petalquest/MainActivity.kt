@@ -89,7 +89,6 @@ class MainActivity : ComponentActivity() {
                             Phase5AssetPreview(lifecycle = this@MainActivity.lifecycle, onBack = { showAssets = false }, modifier = Modifier.padding(innerPadding))
                         } else {
                             Column(modifier = Modifier.padding(innerPadding)) {
-                                com.petalquest.core.ui.AppearanceSettings()
                                 OutlinedButton(onClick = { startActivity(android.content.Intent(this@MainActivity, com.example.petalquest.health.PrivateCycleActivity::class.java)) }) { Text("Private cycle log") }
                                 OutlinedButton(onClick = { showPreviews = false }) { Text("Return to Petal Quest") }
                                 OutlinedButton(onClick = { showAssets = true }) { Text("Phase 5 asset visual review") }

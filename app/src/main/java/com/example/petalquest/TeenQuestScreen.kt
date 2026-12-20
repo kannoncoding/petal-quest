@@ -1,5 +1,7 @@
 package com.example.petalquest
 
+import com.petalquest.core.ui.petalAmbient
+import com.petalquest.core.ui.petalArrival
 import com.petalquest.core.ui.PetalCard
 
 import androidx.compose.foundation.layout.*
@@ -282,15 +284,16 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
  val titles=mapOf("Today" to "Your adventure", "Quests" to "Your quests", "School" to "School pendings", "Rewards" to "Your reward chest", "History" to "Your progress", "Settings" to "Your settings", "Reminders" to "Your reminders")
  val context=androidx.compose.ui.platform.LocalContext.current
  fun openCycle(controls:Boolean=false) { context.startActivity(android.content.Intent(context,com.example.petalquest.health.PrivateCycleActivity::class.java).putExtra("petal_cycle_controls",controls)) }
- Column(Modifier.fillMaxSize()) {
+ Column(Modifier.fillMaxSize().petalAmbient()) {
   PetalScreenHeader(title=titles[page] ?: "Your adventure",eyebrow=when(page) { "Rewards" -> "SMALL WINS ADD UP"; "Settings" -> "PRIVATE, CALM AND IN YOUR CONTROL"; else -> if(stale) "SAVED ON THIS PHONE" else "ONE STEP AT A TIME" },trailing={
    if(page=="Today") FilledTonalIconButton(onClick={page="Settings"},shape=MaterialTheme.shapes.medium,modifier=Modifier.size(48.dp)) { Icon(painterResource(com.petalquest.core.ui.R.drawable.pq_gear),contentDescription="Settings",modifier=Modifier.size(24.dp)) }
    else if(page=="Settings") TextButton(onClick={page="Today"}) { Text("Done") }
   })
-  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(contentScroll).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+  Column(Modifier.weight(1f).fillMaxWidth().petalArrival(page).verticalScroll(contentScroll).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
   Box(Modifier.fillMaxWidth().height(4.dp)) { if(busy || refreshing) LinearProgressIndicator(Modifier.fillMaxWidth()) }
   if(stale || resumeRefreshPending) Text("Saved view · refresh to check for updates",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   if(message.isNotBlank()) PetalSectionCard { Text(message) }
+  if(page=="Today") snapshot?.let { TeenTodayProgressCard(todayProgress(it,pending,familyToday),savedView=stale || resumeRefreshPending) }
   key(levelPanel) {
    TeenLevelPanel(levelPanel,page=="Today") { resumeRefreshPending=true }
   }
@@ -363,10 +366,8 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
    "Today" -> {
     if(taskReminderWarning.isNotBlank()) Text(taskReminderWarning,color=petalStatusColor(PetalStatusTone.Returned))
     val today=familyToday
+
     val result=previousDayResult
-    TeenTodayResultCard(result?.value("performance_label") ?: "A new day awaits",result?.optInt("actual_score"),result?.value("earned_xp"),celebration,imported=result?.value("origin")=="tracker_archive",portraitScore=result?.let(::teenPortraitScore),crying=previousDayFailedAttitude || failedAttitude(result),completed=result?.optInt("main_completed",-1)?.takeIf { it>=0 })
-    if(previousDayResultStale) Text("Yesterday's result is a saved view. Refresh when connected to check for updates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-    TeenTodayProgressCard(todayProgress(data,pending,today),savedView=stale || resumeRefreshPending)
     TeenPushSetup(compact=true,showStatus=false)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("Today's quests",style=MaterialTheme.typography.titleMedium);TextButton(onClick={page="Quests";weekly=false;range="Week";anchor=today}) { Text("View all") } }
     val todayTasks=data.rows("tasks").filter { it.value("local_date")==today }
@@ -376,6 +377,9 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
      TeenTaskSummary(title,dueLabel(task.value("due_at")).takeIf { it.isNotBlank() }?.let { "Due $it" } ?: "",teenTaskStatus(task,data.rows("occurrence_corrections")).replace('_',' '),task.value("points_snapshot"),optional=isOptionalTask(task),description=copy.description,iconRes=if(title.contains("study",true) || title.contains("homework",true)) com.petalquest.core.ui.R.drawable.pq_learning else com.petalquest.core.ui.R.drawable.pq_routine) { TaskReminderCards(data.rows("task_reminders"),task.value("id",task.value("occurrence_id")));TextButton(onClick={questRequest=task}) { Text("Open quest") } }
     }
     if(todayTasks.isEmpty()) Text("Your quests will appear here once your family schedule is ready.")
+    TeenTodayResultCard(result?.value("performance_label") ?: "A new day awaits",result?.optInt("actual_score"),result?.value("earned_xp"),celebration,imported=result?.value("origin")=="tracker_archive",portraitScore=result?.let(::teenPortraitScore),crying=previousDayFailedAttitude || failedAttitude(result),completed=result?.optInt("main_completed",-1)?.takeIf { it>=0 })
+    if(previousDayResultStale) Text("Yesterday's result is a saved view. Refresh when connected to check for updates.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+
     Button(shape=MaterialTheme.shapes.medium,onClick={schoolCreate=false;page="School"},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("School pendings") }
     Button(shape=MaterialTheme.shapes.medium,onClick={page="History";range="Day";anchor=today;selectedDay=today},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("History Review") }
    }

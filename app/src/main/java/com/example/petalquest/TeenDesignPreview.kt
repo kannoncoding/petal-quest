@@ -41,7 +41,7 @@ internal fun TeenDesignPreview() {
         )
     }
     val titles=mapOf("Today" to "Your adventure","Quests" to "Your quests","Reminders" to "Your reminders","Settings" to "Your settings","School" to "School pendings","History" to "Your progress","Rewards" to "Your reward chest")
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Column(Modifier.fillMaxSize().petalAmbient().windowInsetsPadding(WindowInsets.safeDrawing)) {
         PetalScreenHeader(titles[page] ?: "Your adventure",eyebrow="VISUAL REVIEW · FICTIONAL DATA",trailing={
             if(page=="Today") FilledTonalIconButton(onClick={page="Settings"},shape=MaterialTheme.shapes.medium,modifier=Modifier.size(48.dp)) { Icon(painterResource(com.petalquest.core.ui.R.drawable.pq_gear),contentDescription="Settings",modifier=Modifier.size(24.dp)) }
             else if(page=="Settings") TextButton(onClick={page="Today"}) { Text("Done") }
@@ -49,11 +49,11 @@ internal fun TeenDesignPreview() {
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             when(page) {
                 "Today" -> {
-                    PetalCoinBalance("Available coins",99) { page="Rewards" }
-                    TeenTodayResultCard("Good day",90,"90",0)
                     TeenTodayProgressCard(TodayProgress(45,30,30,75,10,1,true,false),savedView=false)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("Today's quests",style=MaterialTheme.typography.titleMedium);TextButton(onClick={page="Quests"}) { Text("View all") } }
                     tasks.filter { it.optString("status") in listOf("open","returned") }.forEach { task -> TeenQuestCard(task,emptyList(),emptyList(),emptyList(),false) { selectedQuest=task } }
+                    PetalCoinBalance("Available coins",99) { page="Rewards" }
+                    TeenTodayResultCard("Good day",90,"90",0)
                     PetalActionButton("School pendings",{page="School"})
                     PetalActionButton("History Review",{page="History"})
                 }
@@ -217,6 +217,10 @@ internal fun TeenTodayProgressCard(progress:TodayProgress?,savedView:Boolean) {
 
 @Composable
 private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,crying:Boolean=false,completed:Int?=null) {
+    if (score != null) {
+        GlassPortrait(eyebrow,score,completed,crying,title?.takeUnless { it.startsWith("Today's score") })
+        return
+    }
     val fontScale=LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if(fontScale>=1.3f || maxWidth<480.dp) {

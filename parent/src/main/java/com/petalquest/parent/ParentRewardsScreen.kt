@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.petalquest.core.data.LocalData
@@ -63,7 +65,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
  fun grantTitle(key:String,minutes:Int)=timedPrivilegeLabel(key,privileges.firstOrNull { it.rewardText("key")==key }?.rewardText("title") ?: key,minutes)
  val canAct=enabled && !loading && error==null && current!=null
  Text("Current privileges",style=MaterialTheme.typography.titleLarge)
- PhoneAccessCard(current?.optJSONObject("phone_access"),canAct) { lock, version ->
+ PhoneAccessCard(current?.optJSONObject("phone_access").takeIf { error == null },canAct,loading,onRetry) { lock, version ->
   propose(if(lock) "Lock phone privilege" else "Unlock phone privilege","set_phone_access",
    JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_active",!lock).put("p_expected_version",version))
  }
@@ -153,8 +155,70 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
  }
  }
  if(current!=null) {
-  Text("Reward history",style=MaterialTheme.typography.titleMedium)
-  if(current.rewardRows("history").isEmpty()) Text("No rewards recorded yet.",style=MaterialTheme.typography.bodySmall)
+  var expanded by remember(familyId,teen) { mutableStateOf(false) }
+  var redeemOpen by remember(familyId,teen) { mutableStateOf(false) }
+  val balance=dashboard.takeIf { it.optString("family_id")==familyId && it.optString("teen_id")==teen }?.optJSONObject("balance")?.optString("available_coins")?.toLongOrNull()
+  val ready=current.has("manual_rewards")
+  val spendable=canAct && ready && freeze?.frozen==false && balance!=null && balance>0
+  PetalCard(onClick={redeemOpen=true},enabled=spendable,modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.padding(16.dp)) {
+    Text("Manual reward",style=MaterialTheme.typography.titleMedium)
+    Text(when { !ready -> "Waiting for service update"; freeze?.frozen==true -> "Coins frozen"
+     balance==null -> "Balance unavailable"; else -> "$balance coins available" })
+   }
+  }
+  if(redeemOpen) {
+   var input by remember(balance) { mutableStateOf("") }
+   val amount=input.toIntOrNull()?.takeIf { it>0 && balance!=null && it<=balance }
+   AlertDialog(onDismissRequest={redeemOpen=false},title={Text("Manual reward")},text={
+    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+     Text("Available coins · ${balance ?: "—"}")
+     OutlinedTextField(input,{if(it.length<=10 && it.all { digit -> digit in '0'..'9' }) input=it},
+      label={Text("Coins to redeem")},singleLine=true,isError=input.isNotEmpty() && amount==null,
+      keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+     if(amount!=null && balance!=null) Text("Balance after redemption · ${balance-amount} coins")
+     else if(input.isNotEmpty()) Text("Enter a positive amount within the available balance.")
+    }
+   },confirmButton={TextButton(enabled=spendable && amount!=null,onClick={
+    if(amount!=null && balance!=null && spendable) {
+     redeemOpen=false
+     propose("Redeem $amount coins · $balance → ${balance-amount} coins","redeem_manual_reward",
+      JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_amount",amount).put("p_expected_balance",balance).put("p_note",""))
+    }
+   }) { Text("Review") }},dismissButton={TextButton(onClick={redeemOpen=false}) { Text("Cancel") }})
+  }
+  PetalCard(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth().semantics {
+   stateDescription=if(expanded) "Expanded" else "Collapsed"
+  }) {
+   Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+    Text("Reward history",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+    Text(if(expanded) "⌃" else "⌄")
+   }
+  }
+  if(expanded) {
+  val finished=dashboard.rewardRows("reward_requests").filter { it.optString("status") !in setOf("requested","approved") }
+  val resolved=dashboard.rewardRows("extra_outcome_requests").filter { it.optString("status")!="requested" }
+  finished.forEach { row ->
+   PetalSectionCard {
+    Text(row.rewardText("title_snapshot",row.rewardText("title","Reward")),style=MaterialTheme.typography.titleSmall)
+    Text("${row.rewardText("coin_cost",row.rewardText("price_snapshot"))} coins · ${row.rewardText("status")}")
+   }
+  }
+  resolved.forEach { row ->
+   PetalSectionCard {
+    Text(row.optJSONObject("catalogue_snapshot")?.rewardText("title",row.rewardText("kind")) ?: row.rewardText("kind"),style=MaterialTheme.typography.titleSmall)
+    Text("${row.rewardText("target_date")} · ${row.rewardText("status")}")
+    row.rewardText("reason","").takeIf { it.isNotBlank() }?.let { Text(it) }
+   }
+  }
+  current.rewardRows("manual_rewards").forEach { item ->
+   PetalSectionCard {
+    Text("Manual reward · −${item.optInt("amount")} coins",style=MaterialTheme.typography.titleSmall)
+    Text(item.optString("date"))
+    item.optString("note").takeIf { it.isNotBlank() }?.let { Text(it) }
+   }
+  }
+  if(finished.isEmpty() && resolved.isEmpty() && current.rewardRows("history").isEmpty() && current.rewardRows("manual_rewards").isEmpty() && current.rewardRows("applications").none { it.optInt("cash_colones")>0 }) Text("No rewards recorded yet.",style=MaterialTheme.typography.bodySmall)
   current.rewardRows("history").take(14).forEach { row ->
    val before=row.optJSONObject("before_state");val after=row.optJSONObject("after_state")
    fun activeKeys(value:JSONObject?):Set<String> { val values=value?.optJSONArray("active_keys") ?: JSONArray();return (0 until values.length()).map { values.optString(it) }.toSet() + if(value?.optBoolean("skincare_active")==true) setOf("skin-care") else emptySet() }
@@ -171,6 +235,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
   }
   val cash=current.rewardRows("applications").filter { it.optInt("cash_colones")>0 }
   if(cash.isNotEmpty()) PetalSectionCard(title="Confirmed cash rewards") { cash.take(14).forEach { row -> Text("${row.rewardText("local_date")} · ₡${row.optInt("cash_colones")}") };Text("Recorded rewards; no money is transferred by the app.",style=MaterialTheme.typography.bodySmall) }
+ }
  }
  popup?.let { item ->
   val active=item.optBoolean("active",false)
