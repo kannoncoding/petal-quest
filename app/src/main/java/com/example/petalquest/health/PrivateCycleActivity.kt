@@ -130,7 +130,7 @@ class PrivateCycleActivity : ComponentActivity() {
         if (exportReady || !externalDeparture) { exportTarget = null; pendingExport = false }
         if(importReady || !externalDeparture) { importTarget=null; pendingImport=false }; importReady=false
         externalDeparture = false
-        vault.lock(); unlocked = false; exportReady = false; epoch++; status = ""
+        vault.lock(); sync.conflict.value=null; unlocked = false; exportReady = false; epoch++; status = ""
         super.onStop()
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.clear() }
@@ -328,7 +328,24 @@ class PrivateCycleActivity : ComponentActivity() {
 
             run {
                 val generation = vault.generation()
-                val snapshot = remember(refresh, phone) { try { vault.snapshot() } catch (_: Exception) { null } }
+                val revision by sync.revision.collectAsState()
+                val conflict by sync.conflict.collectAsState()
+                conflict?.takeIf { it.generation==generation }?.let { item ->
+                    PetalSectionCard(title="Cycle changed on both phones") {
+                        Text("Parent · ${item.start} – ${item.end ?: "Ongoing"}")
+                        Text("This phone · "+(item.local?.let { "${it.startDate} – ${it.endDate ?: "Ongoing"}" } ?: "Deleted"))
+                        Text("Check for overlapping dates before choosing a version.")
+                        listOf(true,false).forEach { shared ->
+                            Button(onClick={confirm="Confirm these cycle dates?" to {
+                                lifecycleScope.launch {
+                                    try { sync.resolve(item,shared) }
+                                    catch(_:Exception) { status="Check your connection and review the latest dates." }
+                                }
+                            }}) { Text(if(shared) "Use Parent dates" else "Keep this phone’s changes") }
+                        }
+                    }
+                }
+                val snapshot = remember(refresh, phone,revision) { try { vault.snapshot() } catch (_: Exception) { null } }
                 val paused = snapshot?.periods?.firstOrNull { it.pausedThrough != null }
                 if (paused != null && !importReady && !exportReady) {
                     val canReview = phone?.locked == false
@@ -356,7 +373,7 @@ class PrivateCycleActivity : ComponentActivity() {
                 forecast?.let { TeenCycleForecastBanner(it) }
                 if(status.isNotBlank()) PetalSectionCard { Text(status) }
                 if(importReady) { RestorePanel(generation); return@Column }
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("Calendar","Cycle Details","Backup").forEach { target -> FilterChip(selected=section==target,onClick={section=target},label={Text(target)},colors=cycleChipColors(),modifier=Modifier.heightIn(min=48.dp)) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("Calendar","Cycle Details","Cycle History","Backup").forEach { target -> FilterChip(selected=section==target,onClick={section=target},label={Text(target)},colors=cycleChipColors(),modifier=Modifier.heightIn(min=48.dp)) } }
                 if (exportReady) {
                     var passphrase by remember { mutableStateOf("") }
                     var repeated by remember { mutableStateOf("") }
@@ -394,18 +411,25 @@ class PrivateCycleActivity : ComponentActivity() {
                 if (paused == null || existingPeriod?.endDate != null) PetalSectionCard(title="Period dates") { Image(painterResource(com.petalquest.core.ui.R.drawable.pq_cycle),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant));PeriodEditor(selected, existingPeriod, snapshot?.periods.orEmpty()) { period -> savePeriod(generation, period) } }
                 PetalSectionCard { CycleDatePickerCard("Daily entry date",selected) { selected=it }; ObservationEditor(selected, snapshot?.observations?.firstOrNull { it.date == selected }) { operation { vault.saveObservation(generation, it) } } }
                 }
-                if(section=="History") {
-                Text("Period history", style = MaterialTheme.typography.titleLarge)
+                if(section=="Cycle History") {
+                if(snapshot?.periods.isNullOrEmpty()) Text("No recorded cycles")
                 snapshot?.periods?.sortedByDescending { it.startDate }?.forEach { period ->
-                    key(period.id) {
-                    PetalSectionCard { Text("${period.startDate} – ${period.endDate ?: if (period.pausedThrough != null) "paused" else "ongoing"}")
-                    period.endDate?.let { Text("Recorded period length: ${dayDistance(period.startDate, it) + 1} days") }
-                    if (period.pausedThrough == null) PeriodEditor(period.startDate, period, snapshot?.periods.orEmpty()) { savePeriod(generation, it) }
-                    OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { confirm = "Delete this period?" to { operation { vault.deletePeriod(generation, period.id) } } }) { Text("Delete period") }
-                    }
+                    key(period.id,period.startDate,period.endDate) {
+                        var editing by remember { mutableStateOf(false) }
+                        com.petalquest.core.ui.CycleRecordCard(period.startDate,period.endDate,period.pausedThrough!=null) { editing=true }
+                        if(editing && period.pausedThrough==null) AlertDialog(onDismissRequest={editing=false},
+                            title={Text(com.petalquest.core.ui.cycleTitle(period.startDate))},text={
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                PeriodEditor(period.startDate,period,snapshot?.periods.orEmpty()) {
+                                    val previous=refresh
+                                    savePeriod(generation,it)
+                                    if(refresh!=previous) { selected=it.startDate;editing=false }
+                                }
+                                OutlinedButton(onClick={editing=false;confirm="Delete this period?" to { operation { vault.deletePeriod(generation,period.id) } }}) { Text("Delete period") }
+                            }
+                        },confirmButton={TextButton(onClick={editing=false}) { Text("Cancel") }})
                     }
                 }
-                snapshot?.periods?.sortedBy { it.startDate }?.zipWithNext()?.forEach { (a,b) -> Text("Start-to-start interval ${a.startDate} to ${b.startDate}: ${dayDistance(a.startDate,b.startDate)} days") }
                 snapshot?.observations?.sortedByDescending { it.date }?.forEach { observation ->
                     PetalSectionCard {
                     Text("Daily entry: ${observation.date}")

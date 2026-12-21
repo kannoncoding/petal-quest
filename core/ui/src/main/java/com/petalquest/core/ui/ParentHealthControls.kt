@@ -100,6 +100,9 @@ fun ParentHealthControls(service: FamilyService, familyId: String, teenId: Strin
     if(busy) CircularProgressIndicator()
     if(message.isNotBlank()) Text(message)
     OutlinedButton(enabled=enabled && !busy,onClick={refresh++}) { Text("Refresh shared status") }
+    if(enabled && currentSession()) key(familyId,teenId,generation) {
+        ParentCycleHistory(service,familyId,teenId,token,refresh,refreshToken,currentSession) { refresh++ }
+    }
     TextButton(onClick={expanded=!expanded}) { Text("Health device controls") }
     if(expanded) PetalSectionCard {
         Text("Remote deletion permanently removes the selected Teen device's health log when it reconnects.")

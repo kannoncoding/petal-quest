@@ -2,7 +2,83 @@
 
 [Abrir el tablero visual](Parking-Lot.html)
 
-2 implementados en v3.4 · 25 archivados · Próximo ID **PQ-028**
+4 en validación · 27 archivados · Próximo ID **PQ-032**
+
+## [PQ-028 — Canje de rewards congelados desde Parent](Parking-Lot.html#pq-028)
+
+**v3.5 · En validación · Parent · Rewards · Android y Supabase**
+
+Parent debe poder consultar el catálogo completo y canjear premios directamente, incluso cuando las monedas están congeladas por actitud. La prioridad es Manual reward.
+
+**Aviso de ejemplo**
+
+> Rewards are frozen due to attitude. You need 3 more days of good attitude to unlock them. Continue with this redemption?
+
+**Criterios de aceptación**
+
+- Mostrar todos los premios y su costo, incluidos los que exceden el saldo. Permitir a Parent iniciar el canje sin una solicitud previa de Teen.
+- Durante el bloqueo, mostrar la etiqueta «Frozen» en cada premio afectado, incluido Manual reward. La textura de hielo debe conservar el contraste y permitir el toque.
+- Antes de confirmar un canje congelado, indicar el motivo, los días de buena actitud que faltan y el importe. Usar el contador del servicio y distinguir el singular del plural.
+- Cancelar deja el saldo y el historial intactos. Continuar autoriza solo ese canje. Conservar el bloqueo y la racha de actitud de Teen.
+- Validar en el servidor el rol Parent, la familia, el saldo y el precio o importe manual. Rechazar importes inválidos y evitar cobros duplicados. Registrar el canje y la excepción sin afectar XP.
+- Sin bloqueo, conservar el flujo habitual. Comprobar catálogo, solicitudes pendientes y canje manual con y sin bloqueo en ambas apps.
+
+## [PQ-029 — Historial y edición de ciclos en Teen](Parking-Lot.html#pq-029)
+
+**v3.5 · En validación · Teen · Cycle → Cycle History**
+
+El editor depende de seleccionar una fecha del período en el calendario. Falta un acceso visible al historial después de desbloquear Cycle.
+
+**Criterios de aceptación**
+
+- Agregar el botón Cycle History. Mostrar una tarjeta por ciclo, del más reciente al más antiguo, con fecha de inicio como título, fecha final o estado Ongoing.
+- Usar el formato «Lunes 17 de Agosto, 2026» con el día de la semana real. Al tocar la tarjeta abrir dos selectores de fecha precargados y permitir indicar si continúa en curso.
+- Guardar modifica el mismo registro. Si cambia el inicio, actualizar automáticamente el título, el orden y las marcas del calendario. Si cambia solo el fin, conservar el título.
+- Cancelar conserva las fechas originales. Validar fechas invertidas, rangos superpuestos y duplicados antes de guardar. Respetar la pausa por Phone Locked.
+- Conservar notas y entradas diarias. Recalcular la estimación en Teen al guardar y compartir la actualización solo si está habilitada la sincronización familiar.
+
+## [PQ-030 — Editar fechas compartidas desde Parent](Parking-Lot.html#pq-030)
+
+**v3.5 · En validación · Parent · Family → Family Info → Health & Care → Cycle History**
+
+Parent necesita corregir las fechas de cada ciclo compartido desde su propio teléfono.
+
+**Criterios de aceptación**
+
+- Reutilizar las tarjetas, títulos dinámicos y selectores de PQ-029. Ambos padres autorizados podrán editar inicio y fin de los ciclos compartidos.
+- Limitar la edición a fechas y estado en curso. No mostrar ni modificar notas privadas, síntomas u otras entradas del diario. Validar familia, rol y acceso vigente al guardar.
+- Sincronizar la corrección en ambos sentidos con un identificador estable. Al reconectar Teen, impedir que una copia local anterior sobrescriba el cambio de Parent.
+- Si dos teléfonos editan el mismo ciclo, avisar del conflicto y mostrar las fechas vigentes antes de confirmar otra modificación. Cancelar no cambia el registro.
+- Actualizar calendarios e historial de ambas apps. Teen sigue calculando la estimación. Si está pendiente de actualización, indicarlo en Parent. Probar con rangos ficticios y sin conexión.
+
+## [PQ-031 — Notificaciones descriptivas de actividad familiar](Parking-Lot.html#pq-031)
+
+**v3.5 · En validación · Parent y Teen · Notificaciones**
+
+Reemplazar el mensaje genérico “Open Petal Quest to see a family update.” por un aviso que explique qué ocurrió y qué hacer a continuación. Mantener intactos Morning Check, Afternoon Check y Evening Check.
+
+| App | Evento | Ejemplo propuesto | Destino |
+|---|---|---|---|
+| Parent | Envío | Natalie submitted a task. Please review it. | Review |
+| Parent | Reenvío | Natalie resubmitted a task. Please review it again. | Review |
+| Parent | Premio | Natalie requested a reward. Review the request. | Rewards |
+| Parent | Logro | Natalie submitted an achievement for review. | Rewards |
+| Parent | Privilegio | Natalie requested a privilege. Review the request. | Rewards |
+| Parent | Escolar | Natalie added a school reminder. | Reminders |
+| Parent | Personal | Natalie added a personal reminder. | Reminders |
+| Teen | Aprobación | Your quest was approved! | Quests |
+| Teen | Devolución | A quest was returned. Check the feedback and try again. | Quests |
+| Teen | Resultado | Your daily result is ready. See how you did. | History Review |
+
+**Criterios de aceptación**
+
+- Usar el nombre configurado para la adolescente cuando esté disponible. Evitar nombres fijos en el código.
+- Distinguir el tipo de evento y su resultado tanto en avisos inmediatos como en los recuperados. Si falta información, usar un mensaje seguro sin inventar la acción.
+- Abrir la pantalla correspondiente al tocar el aviso. Conservar destinatarios, frecuencia, agrupación, icono de loto y protección contra duplicados.
+- Mantener la privacidad en la pantalla bloqueada. No mostrar notas, títulos privados ni datos de salud. Conservar el flujo separado de alertas de dolor.
+- Verificar que no cambien los textos ni los horarios de los tres checks fijos ni la programación de Teen.
+
+<details><summary>Archivo · PQ-026 y PQ-027 · v3.4</summary>
 
 ## [PQ-026 — Cambiar la paleta solo desde configuración](Parking-Lot.html#pq-026)
 
@@ -29,6 +105,8 @@ Las seis opciones actuales mezclan configuración, estadísticas e información 
 - Family Info → Adventure Levels, Month to Date Stats y Health & Care, en ese orden.
 - Cada opción abre su pantalla actual y conserva sus permisos. Evitar accesos duplicados en la raíz de Family.
 - Conservar el retrato familiar y la barra inferior. Verificar las etiquetas con el tamaño de texto grande.
+
+</details>
 
 <details><summary>Archivo · PQ-021 a PQ-025 · v3.3</summary>
 

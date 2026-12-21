@@ -241,9 +241,50 @@ class TeenHealthSync private constructor(context: Context) {
             if (binding.optInt("consent") == 1) syncRanges(state,binding,current,checked)
         }
     } }
+    internal data class Conflict(val generation:Long,val version:String,val id:String,val start:String,val end:String?,val local:CycleVault.Period?)
+    internal val conflict=kotlinx.coroutines.flow.MutableStateFlow<Conflict?>(null)
+    internal val revision=kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val choice=java.util.concurrent.atomic.AtomicReference<Pair<Conflict,Boolean>?>(null)
+    internal suspend fun resolve(item:Conflict,useShared:Boolean) {
+        val request=item to useShared
+        if(!choice.compareAndSet(null,request)) return
+        try { poll() } finally { choice.compareAndSet(request,null) }
+    }
+
     private suspend fun syncRanges(state: JSONObject, binding: JSONObject, current: Session, checked: Boolean) {
         if (binding.optInt("consent") != 1 || !vault.isUnlocked || !active(current)) return
         val generation = vault.generation()
+        val edits=service.rpc("teen_cycle_changes",current.token,args(state,binding)).getJSONArray("records")
+        for(index in 0 until edits.length()) {
+            val row=edits.getJSONObject(index)
+            val id=row.getString("record_id")
+            val version=row.getString("version")
+            val start=row.getString("start_date")
+            val end=if(row.isNull("end_date")) null else row.getString("end_date")
+            val priorEnd=if(row.isNull("prior_end")) null else row.getString("prior_end")
+            check(active(current) && vault.isUnlocked && vault.generation()==generation)
+            synchronized(vault) {
+                val local=vault.snapshot().periods.firstOrNull { it.id==id }
+                if(local?.pausedThrough!=null || (end==null && (!checked || access.value?.locked!=false))) return
+                if(local?.startDate!=start || local.endDate!=end) {
+                    val item=Conflict(generation,version,id,start,end,local)
+                    val resolution=choice.get()?.takeIf { it.first==item }?.second
+                    if(resolution==null && (local?.startDate!=row.getString("prior_start") || local.endDate!=priorEnd)) {
+                        conflict.value=item
+                        return
+                    }
+                    if(resolution!=false) {
+                        try {
+                            vault.savePeriod(generation,CycleVault.Period(id,start,end).reviewed(row.getLong("phone_version")))
+                            revision.value++
+                        } catch(e:Exception) { conflict.value=item;return }
+                    }
+                }
+            }
+            check(active(current) && vault.isUnlocked && vault.generation()==generation)
+            service.rpc("teen_cycle_changes",current.token,args(state,binding).put("p_ack",version))
+        }
+        conflict.value=null
         // Extract only permitted fields; do not retain daily free text across network calls.
         val (periods, checkinDates) = vault.snapshot().let { snapshot ->
             snapshot.periods to snapshot.observations.filter { !it.restored && (it.pain ?: 0) >= 7 }.map { it.date }

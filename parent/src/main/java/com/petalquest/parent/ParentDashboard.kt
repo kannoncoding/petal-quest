@@ -419,8 +419,9 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   Text("Reward requests",style=MaterialTheme.typography.titleMedium)
   dashboard.rows("reward_requests").filter { it.words("status") in setOf("requested","approved") }.forEach { row ->
    Text("${row.words("title_snapshot",row.words("title","Reward"))} · ${row.words("coin_cost",row.words("price_snapshot"))} coins · ${row.words("status")}")
+   if(rewardsFreeze?.frozen==true && row.words("status")=="requested") Text("❄ Frozen")
    val choices=when(row.words("status")) { "requested" -> listOf("approved" to "Approve and debit", "cancelled" to "Decline request"); "approved" -> listOf("fulfilled" to "Mark fulfilled", "cancelled" to "Cancel and refund"); else -> emptyList() }
-   choices.forEach { (outcome,label) -> OutlinedButton(enabled=enabled && (outcome!="approved" || rewardsFreeze?.frozen==false),onClick={propose("$label · ${row.words("title_snapshot",row.words("title","Reward"))}","review_reward_request",JSONObject().put("p_reward_request_id",row.getString("id")).put("p_outcome",outcome).put("p_note",""))}) { Text(label) } }
+   choices.forEach { (outcome,label) -> OutlinedButton(enabled=enabled && (outcome!="approved" || rewardsFreeze!=null),onClick={propose("$label · ${row.words("title_snapshot",row.words("title","Reward"))}"+(if(outcome=="approved") " · ${row.words("price_snapshot")} coins"+freezeWarning(rewardsFreeze) else ""),if(outcome=="approved" && rewardsFreeze?.frozen==true) "approve_frozen_reward" else "review_reward_request",JSONObject().put("p_reward_request_id",row.getString("id")).put("p_outcome",outcome).put("p_note",""))}) { Text(label) } }
   }
   Text("Cash, achievement and privilege requests",style=MaterialTheme.typography.titleMedium)
   PetalSectionCard { Text("Cash guidance: ₡500 per point above 95") }
@@ -526,7 +527,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  confirmation?.let { actions ->
  val reminderAction=actions.size==1 && actions.first().rpc=="send_task_reminder"
  val excuseAction=actions.singleOrNull()?.let { it.rpc=="correct_occurrence" && it.args.optString("p_outcome")=="excused" }==true
- val rewardDecision=actions.singleOrNull()?.rpc in setOf("review_reward_request","review_extra_outcome","redeem_manual_reward")
+ val rewardDecision=actions.singleOrNull()?.rpc in setOf("approve_frozen_reward","redeem_parent_reward","review_reward_request","review_extra_outcome","redeem_manual_reward")
  val noteKey=when { rewardDecision -> "p_note"; reminderAction || excuseAction -> "p_reason"; else -> "p_review_note" }
  val editableNote=actions.size==1 && (rewardDecision || excuseAction || actions.first().rpc in setOf("review_submission_checked","send_task_reminder")) && waitingForConfirmation.isEmpty()
  val requiresReturnReason=actions.any { it.rpc=="review_submission_checked" && it.args.optString("p_outcome")=="returned" }

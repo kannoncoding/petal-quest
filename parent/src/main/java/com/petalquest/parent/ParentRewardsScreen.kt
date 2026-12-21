@@ -3,6 +3,7 @@ package com.petalquest.parent
 import com.petalquest.core.ui.PetalCard
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -146,24 +147,33 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
   }
  }
  val coins=dashboard.optJSONObject("balance")?.optLong("available_coins") ?: 0L
- FrozenCoinsOverlay(freeze) { _ -> PetalSectionCard(title="Wallet") { Text("$coins available coins",style=MaterialTheme.typography.headlineSmall);Text("Earned XP: ${dashboard.optJSONObject("balance")?.rewardText("earned_xp","0") ?: "0"}");Text("Requests cost nothing. Parent approval charges the saved price once.",style=MaterialTheme.typography.bodySmall) }
- }
+ PetalSectionCard(title="Wallet") { Text("$coins available coins",style=MaterialTheme.typography.headlineSmall);Text("Earned XP: ${dashboard.optJSONObject("balance")?.rewardText("earned_xp","0") ?: "0"}");Text("Requests cost nothing. Parent approval charges the saved price once.",style=MaterialTheme.typography.bodySmall) }
  Text("Coin rewards",style=MaterialTheme.typography.titleMedium)
- dashboard.rewardRows("reward_catalogue").filter { it.optBoolean("enabled",true) }.forEach { reward ->
-  val price=reward.optLong("coinCost",reward.optLong("coin_cost",0L));val available=reward.rewardText("sourceStatus","Available")=="Available" && price>0;val affordable=available && coins>=price
-  FrozenCoinsOverlay(freeze) { _ -> PetalCard(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(affordable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) { Column(Modifier.padding(16.dp)) { Text(reward.rewardText("title"),style=MaterialTheme.typography.titleMedium);Text("${if(price>0) "$price coins" else "Price unavailable"} · ${if(!available) "Unavailable" else if(affordable) "Affordable" else "Save more coins"}") } }
- }
+ dashboard.rewardRows("reward_catalogue").forEach { reward ->
+  val price=reward.optLong("coinCost",reward.optLong("coin_cost",0L));val available=reward.optBoolean("enabled",true) && reward.rewardText("sourceStatus","Available")=="Available" && price>0;val affordable=available && coins>=price
+  PetalCard(onClick={
+   propose("Redeem ${reward.rewardText("title")} · $price coins"+freezeWarning(freeze),"redeem_parent_reward",
+    JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_amount",price).put("p_expected_balance",coins)
+     .put("p_reward_key",reward.getString("id")).put("p_confirm_frozen",freeze?.frozen==true).put("p_note",""))
+  },enabled=canAct && affordable && freeze!=null && reward.has("id"),modifier=Modifier.fillMaxWidth()) {
+   Column(Modifier.fillMaxWidth().iceTexture(freeze).padding(16.dp)) {
+    FrozenTag(freeze)
+    Text(reward.rewardText("title"),style=MaterialTheme.typography.titleMedium)
+    Text("${if(price>0) "$price coins" else "Price unavailable"} · ${if(!available) "Unavailable" else if(affordable) "Redeem" else "Save more coins"}")
+   }
+  }
  }
  if(current!=null) {
   var expanded by remember(familyId,teen) { mutableStateOf(false) }
   var redeemOpen by remember(familyId,teen) { mutableStateOf(false) }
   val balance=dashboard.takeIf { it.optString("family_id")==familyId && it.optString("teen_id")==teen }?.optJSONObject("balance")?.optString("available_coins")?.toLongOrNull()
   val ready=current.has("manual_rewards")
-  val spendable=canAct && ready && freeze?.frozen==false && balance!=null && balance>0
+  val spendable=canAct && ready && freeze!=null && balance!=null && balance>0
   PetalCard(onClick={redeemOpen=true},enabled=spendable,modifier=Modifier.fillMaxWidth()) {
-   Column(Modifier.padding(16.dp)) {
+   Column(Modifier.fillMaxWidth().iceTexture(freeze).padding(16.dp)) {
+    FrozenTag(freeze)
     Text("Manual reward",style=MaterialTheme.typography.titleMedium)
-    Text(when { !ready -> "Waiting for service update"; freeze?.frozen==true -> "Coins frozen"
+    Text(when { !ready -> "Waiting for service update"
      balance==null -> "Balance unavailable"; else -> "$balance coins available" })
    }
   }
@@ -182,8 +192,8 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
    },confirmButton={TextButton(enabled=spendable && amount!=null,onClick={
     if(amount!=null && balance!=null && spendable) {
      redeemOpen=false
-     propose("Redeem $amount coins · $balance → ${balance-amount} coins","redeem_manual_reward",
-      JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_amount",amount).put("p_expected_balance",balance).put("p_note",""))
+     propose("Redeem $amount coins · $balance → ${balance-amount} coins"+freezeWarning(freeze),"redeem_parent_reward",
+      JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_reward_key",JSONObject.NULL).put("p_confirm_frozen",freeze?.frozen==true).put("p_amount",amount).put("p_expected_balance",balance).put("p_note",""))
     }
    }) { Text("Review") }},dismissButton={TextButton(onClick={redeemOpen=false}) { Text("Cancel") }})
   }
@@ -213,7 +223,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
   }
   current.rewardRows("manual_rewards").forEach { item ->
    PetalSectionCard {
-    Text("Manual reward · −${item.optInt("amount")} coins",style=MaterialTheme.typography.titleSmall)
+    Text("${item.rewardText("title","Manual reward")} · −${item.optInt("amount")} coins",style=MaterialTheme.typography.titleSmall)
     Text(item.optString("date"))
     item.optString("note").takeIf { it.isNotBlank() }?.let { Text(it) }
    }
@@ -253,4 +263,24 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
   Text("A passing day earns one choice. Restore an inactive privilege or grant one timed session, even when that privilege is already active.")
   Text("Use Yesterday's Total Points, including virtual points. Outcomes are cumulative. Double XP requires 100 actual points with no prior virtual conversion. The service records earned XP; confirming rewards does not award it again.")
  }},confirmButton={TextButton(onClick={info=false}) { Text("Close") }})
+}
+
+internal fun freezeWarning(state:CoinFreeze?):String {
+ if(state?.frozen!=true) return ""
+ val days=state.daysRemaining
+ return "\nRewards are frozen due to attitude. $days more ${if(days==1) "day" else "days"} of good attitude needed. Continue with this redemption?"
+}
+
+@Composable private fun FrozenTag(state:CoinFreeze?) {
+ if(state?.frozen==true) Surface(shape=MaterialTheme.shapes.small,color=androidx.compose.ui.graphics.Color(0xffcff1ff),contentColor=androidx.compose.ui.graphics.Color(0xff103953)) {
+  Text("❄ Frozen",Modifier.padding(horizontal=10.dp,vertical=4.dp),style=MaterialTheme.typography.labelLarge)
+ }
+}
+
+private fun Modifier.iceTexture(state:CoinFreeze?):Modifier {
+ if(state?.frozen!=true) return this
+ val ice=androidx.compose.ui.graphics.Color(0xff86daff)
+ return background(androidx.compose.ui.graphics.Brush.linearGradient(
+  0f to ice.copy(alpha=.18f),.24f to ice.copy(alpha=.06f),
+  .25f to ice.copy(alpha=.15f),.66f to ice.copy(alpha=.03f),1f to ice.copy(alpha=.2f)))
 }

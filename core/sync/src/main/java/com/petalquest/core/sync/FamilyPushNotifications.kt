@@ -45,6 +45,12 @@ object FamilyPushNotifications {
     )
     if(!authorization.getBoolean("authorized")) return@withContext
    }
+   val detail=try {
+    runtime.service.rpc("family_notice_detail",session.token,JSONObject().put("p_event_id",hint.eventId))
+   } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+   catch(_:Exception) { JSONObject() }
+   val topic=detail.optString("topic")
+   val text=familyMessage(topic,detail.optString("name"),detail.optString("outcome"),detail.optString("kind"),member.role=="parent")
    synchronized(this@FamilyPushNotifications) {
     if(FamilyNotificationGate.parse(data,session,member)==null) return@synchronized
     if(receipts.contains(key) || !runtime.current(session) || runtime.currentMembership()!=member || runtime.deliveryBlocked()) return@synchronized
@@ -55,14 +61,15 @@ object FamilyPushNotifications {
     if(Build.VERSION.SDK_INT>=26) manager.createNotificationChannel(NotificationChannel("family_updates","Family updates",NotificationManager.IMPORTANCE_DEFAULT))
     val intent=context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return@synchronized
     intent.data=Uri.parse("petalquest://family/"+hint.eventId)
-    intent.putExtra("family_id",hint.familyId).putExtra("family_teen",hint.teenId).putExtra("family_destination",hint.destination).putExtra("family_date",hint.localDate).putExtra("family_session",session.generation)
+    intent.putExtra("family_id",hint.familyId).putExtra("family_teen",hint.teenId).putExtra("family_destination",noticeDestination(topic,hint.destination,member.role=="parent")).putExtra("family_date",hint.localDate).putExtra("family_session",session.generation)
     val open=PendingIntent.getActivity(context,0,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val now=System.currentTimeMillis()
     val alertKey="last-audible:$notificationTag"
     val lastAudible=if(receipts.contains(alertKey)) receipts.getLong(alertKey,0) else null
     val alertAllowed=FamilyPushAlertPolicy.shouldAlert(now,lastAudible)
     val notice=NotificationCompat.Builder(context,"family_updates").setSmallIcon(com.petalquest.core.sync.R.drawable.ic_notification_lotus)
-     .setContentTitle(if(member.role=="parent") "Petal Quest Parent" else "Petal Quest").setContentText("Open Petal Quest to see a family update.")
+     .setContentTitle(if(member.role=="parent") "Petal Quest Parent" else "Petal Quest").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+     .setPublicVersion(NotificationCompat.Builder(context,"family_updates").setSmallIcon(com.petalquest.core.sync.R.drawable.ic_notification_lotus).setContentTitle("Petal Quest").setContentText("Family update").build())
      .setOnlyAlertOnce(!alertAllowed).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
     manager.notify(notificationTag,2,notice)
     val edit=receipts.edit()
