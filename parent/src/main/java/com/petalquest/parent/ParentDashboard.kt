@@ -277,6 +277,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  }
  if(section=="Settings") {
   PetalSectionCard(title="Appearance") { AppearanceSettings();Text("Language: English",style=MaterialTheme.typography.bodySmall) }
+  com.petalquest.core.ui.ScreenCaptureSettings()
   ParentPushSetup()
   PetalSectionCard(title="Reminders") { com.petalquest.core.reminders.Phase10ReminderPanel((context.applicationContext as PetalApplication).reminders,member) }
   PetalSectionCard(title="Family time") { Text("America/Costa_Rica");Text("Week starts Sunday at 00:00",style=MaterialTheme.typography.bodySmall) }

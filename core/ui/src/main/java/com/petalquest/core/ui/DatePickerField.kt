@@ -38,7 +38,7 @@ fun DatePickerField(value: String, onValueChange: (String) -> Unit, label: Strin
             val selected = Calendar.getInstance(zone).apply { if (parsed != null) time = parsed }
             DatePickerDialog(context, { _, year, month, day ->
                 onValueChange(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day))
-            }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH)).show()
+            }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH)).apply { window?.let { com.petalquest.core.ui.applyScreenCapture(it) } }.show()
         })
     }
 }

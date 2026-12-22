@@ -15,7 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
-import android.view.WindowManager
+import com.petalquest.core.ui.applyScreenCapture
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,7 +95,7 @@ class PrivateCycleActivity : ComponentActivity() {
     private var pendingExport = false
     private var externalDeparture = false
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        applyScreenCapture(window)
         super.onCreate(null)
         controlsRoute = intent.getBooleanExtra(EXTRA_OPEN_CONTROLS, false)
         window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -115,7 +115,7 @@ class PrivateCycleActivity : ComponentActivity() {
         }
     }
     override fun onStart() {
-        super.onStart(); visible = true
+        super.onStart(); applyScreenCapture(window); visible = true
         sync.onInvalidated = { clearForParentWipe(it) }
         privateView.setContent { PetalQuestTheme { Surface(Modifier.fillMaxSize()) { key(epoch) { Screen() } } } }
         if (pendingAuth) completeAuthentication()
@@ -486,8 +486,7 @@ private fun dayDistance(start: String, end: String) = ((parsed(end)!!.time - par
             },calendar.get(Calendar.YEAR),calendar.get(Calendar.MONTH),calendar.get(Calendar.DAY_OF_MONTH))
             dialog.datePicker.maxDate=System.currentTimeMillis()
             dialog.setOnDismissListener { choosing=null }
-            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            dialog.show()
+            dialog.apply { window?.let { applyScreenCapture(it) } }.show()
             onDispose { dialog.dismiss() }
         }
     }
@@ -563,7 +562,7 @@ private fun shiftMonth(month: String, delta: Int): String = Calendar.getInstance
         },calendar.get(Calendar.YEAR),calendar.get(Calendar.MONTH),calendar.get(Calendar.DAY_OF_MONTH))
         dialog.datePicker.maxDate=System.currentTimeMillis()
         dialog.setOnDismissListener { choosing=false }
-        dialog.show()
+        dialog.apply { window?.let { applyScreenCapture(it) } }.show()
         onDispose { dialog.dismiss() }
     }
 }

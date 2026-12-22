@@ -254,7 +254,7 @@ class TeenHealthSync private constructor(context: Context) {
     private suspend fun syncRanges(state: JSONObject, binding: JSONObject, current: Session, checked: Boolean) {
         if (binding.optInt("consent") != 1 || !vault.isUnlocked || !active(current)) return
         val generation = vault.generation()
-        val edits=service.rpc("teen_cycle_changes",current.token,args(state,binding)).getJSONArray("records")
+        val edits=service.rpc("sync_shared_cycles",current.token,args(state,binding)).getJSONArray("records")
         for(index in 0 until edits.length()) {
             val row=edits.getJSONObject(index)
             val id=row.getString("record_id")
@@ -265,11 +265,12 @@ class TeenHealthSync private constructor(context: Context) {
             check(active(current) && vault.isUnlocked && vault.generation()==generation)
             synchronized(vault) {
                 val local=vault.snapshot().periods.firstOrNull { it.id==id }
-                if(local?.pausedThrough!=null || (end==null && (!checked || access.value?.locked!=false))) return
+                if(end==null && (local?.pausedThrough!=null || !checked || access.value?.locked!=false)) return
                 if(local?.startDate!=start || local.endDate!=end) {
                     val item=Conflict(generation,version,id,start,end,local)
                     val resolution=choice.get()?.takeIf { it.first==item }?.second
-                    if(resolution==null && (local?.startDate!=row.getString("prior_start") || local.endDate!=priorEnd)) {
+                    val newSharedCycle=local==null && row.optBoolean("parent_created")
+                    if(resolution==null && !newSharedCycle && (local?.startDate!=row.getString("prior_start") || local.endDate!=priorEnd)) {
                         conflict.value=item
                         return
                     }
@@ -282,7 +283,7 @@ class TeenHealthSync private constructor(context: Context) {
                 }
             }
             check(active(current) && vault.isUnlocked && vault.generation()==generation)
-            service.rpc("teen_cycle_changes",current.token,args(state,binding).put("p_ack",version))
+            service.rpc("sync_shared_cycles",current.token,args(state,binding).put("p_ack",version))
         }
         conflict.value=null
         // Extract only permitted fields; do not retain daily free text across network calls.

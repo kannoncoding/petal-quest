@@ -26,7 +26,7 @@ internal fun ParentSelectedDateCard(date: String,enabled: Boolean,label:String=p
  val context=LocalContext.current
  PetalSectionCard(modifier=Modifier.clickable(enabled=enabled) {
   val selected=LocalDate.parse(date)
-  DatePickerDialog(context,{ _,year,month,day -> onDate(LocalDate.of(year,month+1,day).toString()) },selected.year,selected.monthValue-1,selected.dayOfMonth).show()
+  DatePickerDialog(context,{ _,year,month,day -> onDate(LocalDate.of(year,month+1,day).toString()) },selected.year,selected.monthValue-1,selected.dayOfMonth).apply { window?.let { com.petalquest.core.ui.applyScreenCapture(it) } }.show()
  }) {
   Text(label,style=MaterialTheme.typography.titleMedium)
   details()

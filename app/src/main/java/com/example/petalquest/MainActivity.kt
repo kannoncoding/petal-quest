@@ -34,10 +34,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        com.petalquest.core.ui.applyScreenCapture(window,BuildConfig.DEBUG && intent?.getBooleanExtra("petal_design_preview",false)==true)
         navigationIntentVersion++
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.petalquest.core.ui.applyScreenCapture(window,BuildConfig.DEBUG && intent?.getBooleanExtra("petal_design_preview",false)==true)
         // Registered before Compose so screen handlers take precedence away from Home.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { moveTaskToBack(true) }

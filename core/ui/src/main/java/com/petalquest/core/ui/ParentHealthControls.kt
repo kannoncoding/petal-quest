@@ -80,11 +80,15 @@ fun ParentHealthControls(service: FamilyService, familyId: String, teenId: Strin
     val periods=data?.optJSONArray("period_ranges")
     val asOf=data?.optString("as_of_date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val available=data?.optBoolean("shared_status_available")==true
-    PetalSectionCard(modifier=Modifier.clickable { pickedYear=month.year.toString();pickedMonth=month.monthValue;picker=true }) {
-        TextButton(onClick={pickedYear=month.year.toString();pickedMonth=month.monthValue;picker=true}) { Text(month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.US)+" "+month.year) }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick={month=month.minusMonths(1);day=month.atDay(1)}) { Text("Previous month") }
-            TextButton(onClick={month=month.plusMonths(1);day=month.atDay(1)}) { Text("Next month") }
+    PetalCard(modifier=Modifier.fillMaxWidth()) {
+        TextButton(modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(0.dp),
+            onClick={pickedYear=month.year.toString();pickedMonth=month.monthValue;picker=true}) {
+            Text(month.month.getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.US)+" "+month.year,
+                style=MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+            TextButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(2.dp),onClick={month=month.minusMonths(1);day=month.atDay(1)}) { Text("Previous month") }
+            TextButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(2.dp),onClick={month=month.plusMonths(1);day=month.atDay(1)}) { Text("Next month") }
         }
     }
     ParentPeriodCalendar(month,day,if(enabled && currentSession()) periods else null,LocalDate.now(familyZone),visibleForecast) { day=it }
@@ -100,7 +104,7 @@ fun ParentHealthControls(service: FamilyService, familyId: String, teenId: Strin
     if(busy) CircularProgressIndicator()
     if(message.isNotBlank()) Text(message)
     OutlinedButton(enabled=enabled && !busy,onClick={refresh++}) { Text("Refresh shared status") }
-    if(enabled && currentSession()) key(familyId,teenId,generation) {
+    if(teenId.isNotBlank() && currentSession()) key(familyId,teenId,generation) {
         ParentCycleHistory(service,familyId,teenId,token,refresh,refreshToken,currentSession) { refresh++ }
     }
     TextButton(onClick={expanded=!expanded}) { Text("Health device controls") }

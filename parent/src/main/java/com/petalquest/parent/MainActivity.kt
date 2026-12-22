@@ -2,7 +2,7 @@ package com.petalquest.parent
 
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
+import com.petalquest.core.ui.applyScreenCapture
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
@@ -29,8 +29,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         visualPreview = BuildConfig.DEBUG && intent.getBooleanExtra("petal_visual_preview", false)
         brandPreview = BuildConfig.DEBUG && intent.getBooleanExtra("petal_brand_preview", false)
-        if (visualPreview || brandPreview) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        applyScreenCapture(window,visualPreview || brandPreview)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,10 +40,7 @@ class MainActivity : ComponentActivity() {
         })
         visualPreview = BuildConfig.DEBUG && intent.getBooleanExtra("petal_visual_preview", false)
         brandPreview = BuildConfig.DEBUG && intent.getBooleanExtra("petal_brand_preview", false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (visualPreview || brandPreview) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        applyScreenCapture(window,visualPreview || brandPreview)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { it.remove() }
         }

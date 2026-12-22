@@ -2,11 +2,55 @@
 
 [Abrir el tablero visual](Parking-Lot.html)
 
-4 en validación · 27 archivados · Próximo ID **PQ-032**
+3 en validación · 31 archivados · Próximo ID **PQ-035**
+
+## [PQ-032 — Crear un ciclo desde Parent](Parking-Lot.html#pq-032)
+
+**v3.6 · En validación · Parent · Family Info → Health & Care**
+
+Parent puede editar ciclos compartidos, pero necesita poder registrar uno desde cero sin tener a mano el teléfono de Teen.
+
+**Criterios de aceptación**
+
+- Colocar Create new cycle justo debajo de Cycle History. Abrir un formulario con Starting date y un selector de fecha.
+- Permitir elegir Ongoing o indicar End date con otro selector. Un ciclo en curso se guarda sin fecha final.
+- Bloquear fechas futuras, rangos invertidos y superposiciones. Cancelar no crea registros. Guardar dos veces no duplica el ciclo.
+- Mostrar la confirmación y actualizar historial y calendario. Al sincronizar, Teen conserva el mismo registro y recalcula la estimación.
+- Respetar el acceso familiar, el consentimiento para compartir fechas y la pausa de Phone Locked. Las notas privadas permanecen en Teen.
+
+## [PQ-033 — Compactar el selector de mes](Parking-Lot.html#pq-033)
+
+**v3.6 · En validación · Parent · Health & Care · Calendario**
+
+La tarjeta de mes y año ocupa demasiado espacio vertical y desplaza el calendario hacia abajo.
+
+**Criterios de aceptación**
+
+- Centrar el mes y el año en la parte superior. Mantener Previous month a la izquierda y Next month a la derecha debajo del título.
+- Reducir el espacio vertical sobrante sin recortar etiquetas ni reducir las áreas táctiles. Mantener la alineación de las siete columnas.
+- Tocar el título abre el selector de mes y año. Las flechas deben cambiar de año al cruzar diciembre o enero.
+- Comprobar pantallas pequeñas, letra grande y todos los temas. Conservar las marcas de fechas registradas y estimadas.
+
+## [PQ-034 — Habilitar capturas y grabación de pantalla](Parking-Lot.html#pq-034)
+
+**v3.6 · En validación · Parent y Teen · Configuración · Privacidad**
+
+El bloqueo de capturas impide documentar errores o compartir una pantalla durante las pruebas.
+
+**Criterios de aceptación**
+
+- Agregar en la configuración de cada app una opción para permitir capturas y grabaciones con las herramientas de Android.
+- Comenzar con el permiso desactivado y advertir antes de activarlo que una grabación puede incluir información privada.
+- Aplicar la elección solo a esa app en ese dispositivo. Al desactivarla, volver a proteger las pantallas y diálogos de la app.
+- Mantener el desbloqueo de Cycle y respetar las restricciones del sistema. Probar capturas y grabación con datos ficticios en ambas apps.
+
+<details><summary>Archivo · PQ-028 a PQ-031 · v3.5 y v3.5.1</summary>
+
+Pruebas locales aprobadas. Validación en teléfonos pendiente de confirmación.
 
 ## [PQ-028 — Canje de rewards congelados desde Parent](Parking-Lot.html#pq-028)
 
-**v3.5 · En validación · Parent · Rewards · Android y Supabase**
+**Archivado · v3.5 · Parent · Rewards · Android y Supabase**
 
 Parent debe poder consultar el catálogo completo y canjear premios directamente, incluso cuando las monedas están congeladas por actitud. La prioridad es Manual reward.
 
@@ -25,7 +69,7 @@ Parent debe poder consultar el catálogo completo y canjear premios directamente
 
 ## [PQ-029 — Historial y edición de ciclos en Teen](Parking-Lot.html#pq-029)
 
-**v3.5 · En validación · Teen · Cycle → Cycle History**
+**Archivado · v3.5 · Teen · Cycle → Cycle History**
 
 El editor depende de seleccionar una fecha del período en el calendario. Falta un acceso visible al historial después de desbloquear Cycle.
 
@@ -39,7 +83,7 @@ El editor depende de seleccionar una fecha del período en el calendario. Falta 
 
 ## [PQ-030 — Editar fechas compartidas desde Parent](Parking-Lot.html#pq-030)
 
-**v3.5 · En validación · Parent · Family → Family Info → Health & Care → Cycle History**
+**Archivado · v3.5 · Parent · Family → Family Info → Health & Care → Cycle History**
 
 Parent necesita corregir las fechas de cada ciclo compartido desde su propio teléfono.
 
@@ -53,7 +97,7 @@ Parent necesita corregir las fechas de cada ciclo compartido desde su propio tel
 
 ## [PQ-031 — Notificaciones descriptivas de actividad familiar](Parking-Lot.html#pq-031)
 
-**v3.5 · En validación · Parent y Teen · Notificaciones**
+**Archivado · v3.5 · Parent y Teen · Notificaciones**
 
 Reemplazar el mensaje genérico “Open Petal Quest to see a family update.” por un aviso que explique qué ocurrió y qué hacer a continuación. Mantener intactos Morning Check, Afternoon Check y Evening Check.
 
@@ -77,6 +121,8 @@ Reemplazar el mensaje genérico “Open Petal Quest to see a family update.” p
 - Abrir la pantalla correspondiente al tocar el aviso. Conservar destinatarios, frecuencia, agrupación, icono de loto y protección contra duplicados.
 - Mantener la privacidad en la pantalla bloqueada. No mostrar notas, títulos privados ni datos de salud. Conservar el flujo separado de alertas de dolor.
 - Verificar que no cambien los textos ni los horarios de los tres checks fijos ni la programación de Teen.
+
+</details>
 
 <details><summary>Archivo · PQ-026 y PQ-027 · v3.4</summary>
 

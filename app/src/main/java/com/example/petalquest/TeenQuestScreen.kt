@@ -347,6 +347,7 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
   if(page=="Settings") {
    Image(painterResource(com.petalquest.core.ui.R.drawable.pq_privacy),null,Modifier.size(24.dp),colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant))
    PetalSectionCard(title="Appearance & accessibility") { AppearanceSettings(); Text("English · large text follows your phone settings."); CompanionMotionSettings() }
+   com.petalquest.core.ui.ScreenCaptureSettings()
    PetalSectionCard(title="Private notifications") { Text("Family updates use discreet previews. Health details stay out of routine notifications.");TeenPushSetup() }
    PetalSectionCard(title="Family time") { Text("America/Costa_Rica");Text("Week starts Sunday at 00:00") }
    Button(shape=MaterialTheme.shapes.medium,onClick={page="Reminders"},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("Manage personal reminders") }

@@ -97,7 +97,7 @@ private fun VacationDateField(value:String,label:String,enabled:Boolean,onDateSe
     val initial=runCatching { LocalDate.parse(value) }.getOrElse { LocalDate.now(java.time.ZoneId.of("America/Costa_Rica")).plusDays(1) }
     DatePickerDialog(context,{_,year,month,day ->
      onDateSelected(String.format(Locale.ROOT,"%04d-%02d-%02d",year,month+1,day))
-    },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
+    },initial.year,initial.monthValue-1,initial.dayOfMonth).apply { window?.let { com.petalquest.core.ui.applyScreenCapture(it) } }.show()
    })
  }
 }

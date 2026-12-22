@@ -24,7 +24,7 @@ class TeenScorePrivacyTest {
         compose.setContent { MaterialTheme { TeenDaySummaryCards(day) } }
         compose.onNodeWithText("Actual score").assertIsDisplayed()
         compose.onNodeWithText("90 / 100").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Daily growth stage 10 of 10").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Warrior Princess on Holy Fire").assertIsDisplayed()
         compose.onNodeWithText("Earned XP").assertExists()
         compose.onNodeWithText("Coins earned").assertExists()
         compose.onNodeWithText("Virtual protection").assertDoesNotExist()
@@ -40,8 +40,9 @@ class TeenScorePrivacyTest {
                 }
             }
         }
-        compose.onNodeWithText("Today's score: 100/100").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Daily growth stage 10 of 10").assertIsDisplayed()
+        compose.onNodeWithText("100").assertIsDisplayed()
+        compose.onNodeWithText("/ 100").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Warrior Princess on Holy Fire").assertIsDisplayed()
         compose.onNodeWithText("Excused").assertExists()
         compose.onNodeWithText("virtual", substring = true, ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText("protection", substring = true, ignoreCase = true).assertDoesNotExist()
