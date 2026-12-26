@@ -202,9 +202,11 @@ fun PetalCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Card(
         onClick = onClick,
-        modifier = modifier.petalCardSurface(shape, containerColor),
+        interactionSource = source,
+        modifier = modifier.petalPress(source, enabled).petalCardSurface(shape, containerColor),
         enabled = enabled,
         shape = shape,
         colors = colors.copy(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent),
@@ -248,7 +250,9 @@ fun Modifier.petalCardGradient(): Modifier {
 @Composable
 fun PetalStatusBadge(text: String, tone: PetalStatusTone = PetalStatusTone.Neutral) {
     val color = petalStatusColor(tone)
-    Surface(color = color.copy(alpha = .12f), contentColor = color, shape = RoundedCornerShape(8.dp)) {
+    val fill = androidx.compose.animation.animateColorAsState(color.copy(alpha = .12f),
+        androidx.compose.animation.core.tween(PetalMotion.Status), label = "Status tint")
+    Surface(color = fill.value, contentColor = color, shape = RoundedCornerShape(8.dp)) {
         Text(text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -257,9 +261,11 @@ data class PetalNavItem(val key: String, val label: String, val iconRes: Int)
 
 @Composable
 fun PetalActionButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, secondary: Boolean = false) {
-    if (secondary) OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled,
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val action = modifier.fillMaxWidth().heightIn(min = 48.dp).petalPress(source, enabled)
+    if (secondary) OutlinedButton(onClick, action, enabled = enabled, interactionSource = source,
         shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Text(text) }
-    else Button(onClick, modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(12.dp)) { Text(text) }
+    else Button(onClick, action, enabled = enabled, interactionSource = source, shape = RoundedCornerShape(12.dp)) { Text(text) }
 }
 
 /** Muted outcomes independent of the role accent. */

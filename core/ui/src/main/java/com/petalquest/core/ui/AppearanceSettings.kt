@@ -47,6 +47,15 @@ private val sharedPalettes = listOf(
     "watermelon" to "Watermelon",
     "pine" to "Obsidian Pine",
     "mango" to "Mango Tango",
+    "digg" to "Digg",
+    "electric" to "Electric Dream",
+    "cherry" to "Cherry Cola",
+    "sand" to "Sand",
+    "volcanic" to "Volcanic",
+    "glacier" to "Glacier",
+    "nebula" to "Nebula",
+    "crimson" to "Crimson",
+    "sorbet" to "Sorbet",
 )
 private val parentPalettes = listOf("green" to "Green", "blue" to "Blue & Purple") + sharedPalettes
 private val teenPalettes = listOf("original" to "Original") + sharedPalettes
@@ -99,9 +108,10 @@ fun AppearanceSettings() {
 
 @Composable
 private fun AppearanceOption(label: String, selected: Boolean, palette: String? = null, choose: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
-        modifier = Modifier.fillMaxWidth()
-            .selectable(selected = selected, role = Role.RadioButton, onClick = choose)
+        modifier = Modifier.fillMaxWidth().petalPress(source)
+            .selectable(selected = selected, interactionSource = source, indication = null, role = Role.RadioButton, onClick = choose)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

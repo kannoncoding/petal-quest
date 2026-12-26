@@ -70,7 +70,8 @@ fun PhoneAccessCard(access: JSONObject?, enabled: Boolean, loading: Boolean, ret
             }
             if (locked) {
                 Text(if (remaining == 0) "Ready to unlock" else "${7 - remaining} / 7 good attitude days")
-                LinearProgressIndicator(progress = { (7 - remaining) / 7f }, modifier = Modifier.fillMaxWidth(),
+                val streak = petalProgress((7 - remaining) / 7f)
+                LinearProgressIndicator(progress = { streak.value }, modifier = Modifier.fillMaxWidth(),
                     color = accent, trackColor = Color.White.copy(alpha = .2f))
             }
         }

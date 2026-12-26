@@ -98,9 +98,9 @@ class PrivateCycleActivity : ComponentActivity() {
         applyScreenCapture(window)
         super.onCreate(null)
         controlsRoute = intent.getBooleanExtra(EXTRA_OPEN_CONTROLS, false)
-        window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (android.os.Build.VERSION.SDK_INT >= 26) window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         vault = CycleVault.getInstance(this)
-        privateView = ComposeView(this).apply { isSaveEnabled = false; importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS }
+        privateView = ComposeView(this).apply { isSaveEnabled = false; if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS }
         setContentView(privateView)
         lifecycleScope.launch {
             try { deviceCode = sync.deviceCode() } catch (_: Exception) { status = "Device controls unavailable." }
@@ -266,11 +266,11 @@ class PrivateCycleActivity : ComponentActivity() {
             PetalScreenHeader("Device controls & recovery",trailing={TextButton(onClick={goToday()}){Text("Close")}})
             if(status.isNotBlank()) Text(status)
 
-                if (deviceCode.isNotBlank()) Text("Teen device $deviceCode")
-                Text("Parent device controls let a parent remotely delete this device’s health log. They do not open the journal or share period dates. Date sharing is enabled separately after health unlock. Phone authentication is required even if the health key is unavailable.")
-                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(controls = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set up parent device controls") }
-                OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(replacement = true) }) { Text("Verify same-Teen replacement family session") }
-                Text("If the private key is lost after a phone lock change, existing data cannot be recovered on this device. Ask a parent to clear this device’s health log.")
+            if (deviceCode.isNotBlank()) Text("Teen device $deviceCode")
+            Text("Parent device controls let a parent remotely delete this device’s health log. They do not open the journal or share period dates. Date sharing is enabled separately after health unlock. Phone authentication is required even if the health key is unavailable.")
+            OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(controls = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set up parent device controls") }
+            OutlinedButton(shape=MaterialTheme.shapes.medium,onClick = { authenticate(replacement = true) }) { Text("Verify same-Teen replacement family session") }
+            Text("If the private key is lost after a phone lock change, existing data cannot be recovered on this device. Ask a parent to clear this device’s health log.")
             if(!unlocked) Button(onClick={authenticate()}) { Text("Unlock sharing controls with phone lock") }
             val generation=vault.generation()
                             if(unlocked) { PetalSectionCard(title="Sharing & device controls") {

@@ -2,7 +2,32 @@
 
 [Abrir el tablero visual](Parking-Lot.html)
 
-3 en validación · 34 archivados · Próximo ID **PQ-038**
+4 en validación · 34 archivados · Próximo ID **PQ-039**
+
+## [PQ-038 — Nuevos temas de color](Parking-Lot.html#pq-038)
+
+**v3.11 · En validación · Teen y Parent · Configuración → Appearance**
+
+Ambas apps incluyen estos nueve temas en modo claro y oscuro. Las muestras representan las paletas de referencia. Los fondos y tarjetas ajustan la intensidad para facilitar la lectura.
+
+| Tema | Referencia |
+|---|---|
+| Digg | 1000541938.jpg |
+| Electric Dream | 1000541937.jpg |
+| Cherry Cola | 1000541936.jpg |
+| Sand | 1000541933.jpg |
+| Volcanic | 1000541934.jpg |
+| Glacier | 1000541928.jpg |
+| Nebula | 1000541929.jpg |
+| Crimson | 1000541930.jpg |
+| Sorbet | 1000541931.jpg |
+
+**Criterios de aceptación**
+
+- Mostrar cada tema con su nombre y una muestra de su degradado.
+- Aplicar la paleta a fondos, tarjetas y navegación Liquid Glass en modo claro y oscuro.
+- Mantener legibles los textos, iconos y estados de las acciones.
+- Conservar los temas existentes y la selección de cada dispositivo al actualizar y reabrir la app.
 
 ## [PQ-035 — Desbloqueo anticipado del teléfono](Parking-Lot.html#pq-035)
 

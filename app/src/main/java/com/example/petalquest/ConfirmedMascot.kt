@@ -38,7 +38,7 @@ internal fun ConfirmedMascot(event: Int, showMotionControl: Boolean = true, modi
   if(event>0 && resumed && !reduced && Settings.Global.getFloat(context.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
    for(i in frames.indices) {
     if(!resumed || reduced || Settings.Global.getFloat(context.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)<=0f) break
-    frame=i;delay(125)
+    frame=i;delay(com.petalquest.core.ui.PetalMotion.CompanionFrame)
    }
    frame=-1
   }

@@ -2,6 +2,7 @@ package com.petalquest.parent
 
 import com.petalquest.core.ui.petalAmbient
 import com.petalquest.core.ui.petalArrival
+import com.petalquest.core.ui.petalPress
 import androidx.compose.ui.draw.clip
 
 import com.petalquest.core.ui.PetalCard
@@ -222,6 +223,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
  ),primarySection,{ if(it=="Review") period="Day";section=it }) }) { scaffoldPadding ->
  Column(Modifier.fillMaxSize().padding(scaffoldPadding).petalArrival(section)) {
   PetalScreenHeader(title=title,eyebrow=member.familyName.uppercase(Locale.US),subtitle=if(stale || resumeRefreshPending) "Saved information · reconnect to make decisions" else if(section in listOf("Overview","Review")) null else "$date · Up to date",trailing={ TextButton(enabled=!busy,onClick={refresh()}) { Text(if(busy) "Updating…" else "Refresh") } })
+  val scrolls=com.petalquest.core.ui.rememberPetalScrolls(session.generation,member.familyId,selectedTeen)
   key(section) {
   if(section=="Account") {
    var accessExpanded by remember { mutableStateOf(false) }
@@ -241,7 +243,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    }
    Box(Modifier.weight(1f).fillMaxWidth()) { accountContent() }
   } else {
-  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp).padding(top=12.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrolls(section)).padding(horizontal=24.dp).padding(top=12.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
  if(message.isNotBlank() && message!="Updated from family service.") Text(message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
  if(section=="Overview") {
   ParentPushSetup(compact=true,hideConfirmed=true)
@@ -362,9 +364,9 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   // Stable partition preserves tracker ordering within each group.
   val pendingIds=pending.map { it.words("id") }.toSet()
   val reviewTasks=tasks.filter { it.words("id") in pendingIds } + tasks.filter { it.words("id") !in pendingIds }
-  reviewTasks.forEach { row ->
+  reviewTasks.forEach { row -> key(row.words("id")) {
    when {
-    pending.any { it.words("id")==row.words("id") } -> {
+    row.words("id") in pendingIds -> {
    PetalSectionCard(modifier=Modifier.clickable(enabled=enabled) { selectedReviewId=row.words("id");taskDecisionNote="" }) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.Top) {
      PetalStatusBadge("Awaiting parent review",PetalStatusTone.Pending)
@@ -405,7 +407,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
     }
     else -> { ParentTaskCard(taskDisplayCopy(row).title,"${row.words("local_date")} · ${formatParentTimestamp(correction(row)?.words("created_at","") ?: row.words("reviewed_at",""))}",correction(row)?.words("outcome") ?: row.words("status"),"${row.words("points_snapshot",row.words("points"))} score points",UiR.drawable.pq_learning,optional=isOptionalTask(row),description=taskDisplayCopy(row).description,decisionNote=correction(row)?.words("reason","") ?: row.words("review_note","")) }
    }
-  }
+  } }
   if(tasks.any { it.words("status") !in setOf("pending","submitted","pending_review","open") || correction(it)!=null }) {
    ParentPrimaryAction("Adjust a recorded decision") { section="Adjust" }
   }
@@ -679,10 +681,12 @@ internal fun ParentReviewButtons(
   rows.forEach { actions ->
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     actions.forEach { (outcome,label) ->
+     val source=remember(outcome) { androidx.compose.foundation.interaction.MutableInteractionSource() }
      Button(
+      interactionSource=source,
       colors=parentReviewOutcomeColors(outcome),
       enabled=enabled && (outcome!="excused" || excuseEnabled) && (outcome!="returned" || returnEnabled),
-      modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(12.dp),
+      modifier=Modifier.weight(1f).petalPress(source).heightIn(min=48.dp),shape=RoundedCornerShape(12.dp),
       contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
       onClick={onDecision(outcome,label)}
      ) { Text(label) }
@@ -733,8 +737,7 @@ internal fun ParentMetric(value: String,label: String,modifier: Modifier=Modifie
 internal fun ParentDailyProgress(actual: Int,portraitScore: Int = actual,crying:Boolean=false,completed:Int?=null) {
  com.petalquest.core.ui.GlassPortrait("TODAY'S SCORE",portraitScore,completed,crying)
  Box(Modifier.fillMaxWidth().height(24.dp),contentAlignment=Alignment.CenterStart) {
-  Box(Modifier.fillMaxWidth().height(12.dp).background(MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)))
-  Box(Modifier.fillMaxWidth(actual.coerceIn(0,100)/100f).height(12.dp).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(4.dp)))
+  com.petalquest.core.ui.PetalTrack(actual)
   Icon(painterResource(UiR.drawable.pq_spark),null,Modifier.align(Alignment.CenterEnd).padding(end=8.dp).size(24.dp),tint=MaterialTheme.colorScheme.onSurface)
  }
 }

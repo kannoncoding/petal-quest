@@ -90,7 +90,7 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
       val neutral=if(dark) Color(0xff202528) else Color(0xffd9dcdd)
       val base=if(active) scheme.primaryContainer else lerp(scheme.surfaceVariant,neutral,0.82f)
       val foreground=if(active) scheme.onPrimaryContainer else if(dark) Color(0xffdee3e6) else Color(0xff32383a)
-      PetalCard(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=base,contentColor=foreground)) {
+      PetalCard(onClick={ popup=privilege },modifier=Modifier.weight(1f).heightIn(min=88.dp),colors=CardDefaults.cardColors(containerColor=base,contentColor=foreground)) {
        val surface=if(active) Modifier else Modifier.fillMaxWidth().heightIn(min=88.dp).background(
         Brush.linearGradient(listOf(lerp(base,Color.White,0.05f),base,lerp(base,Color.Black,0.09f))))
        Column(surface.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {

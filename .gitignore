@@ -67,3 +67,6 @@ exports/private/
 /supabase/tests/phase6-backend-fixtures.json
 /supabase/tests/phase6-live-acceptance-results.json
 /supabase/tests/phase6-outbox-owner-audit.sql
+
+# Project local assistant references
+/.agents/skills/

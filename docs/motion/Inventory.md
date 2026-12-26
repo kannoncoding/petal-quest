@@ -1,0 +1,57 @@
+# v3.8 Compose surface inventory
+
+Source coverage index only. Private flows were reviewed in source and excluded from capture.
+
+- AppearanceSettings.kt — appearancePreference, preferredDarkTheme, preferredPalette, AppearanceTheme, AppearanceSettings, AppearanceOption
+- CycleForecastCard.kt — EstimateSurface, EstimateTitle, CycleForecastCard, TeenCycleForecastBanner, CycleEstimateDialog
+- CycleHistory.kt — CycleRecordCard, EditDate, ParentCycleHistory
+- DatePickerField.kt — DatePickerField
+- DeleteReminder.kt — DeleteReminderButton
+- FamilyAccessScreen.kt — FamilyAccessScreen
+- FamilyForegroundRefresh.kt — FamilyForegroundRefresh
+- FrozenCoinsOverlay.kt — CryingGirl, FrozenCoinsOverlay
+- LiquidGlass.kt — Modifier.petalAmbient, Modifier.petalArrival, Modifier.glassRim, PetalNavigationBar, GlassPortrait
+- NatalieSprite.kt — NatalieSprite
+- NotificationEnrollmentCard.kt — NotificationEnrollmentCard
+- ParentHealthControls.kt — ParentHealthControls, ParentPeriodCalendar
+- PetalCoinBalance.kt — PetalCoinRankArt, CoinSprite, PetalCoinBalance
+- PetalDesign.kt — usesCustomPalette, PetalTheme, PetalScreenHeader, PetalSectionCard, PetalCard, PetalCard, Modifier.petalCardSurface, Modifier.petalCardGradient, PetalStatusBadge, PetalActionButton, petalStatusColor, PetalOptionalBadge
+- PhoneAccessCard.kt — PhoneAccessCard
+- ReminderReviewScreen.kt — ReminderReviewScreen
+- SchoolChecklistScreen.kt — SchoolChecklistScreen
+- ScreenCaptureSettings.kt — ScreenCaptureSettings
+- TaskDescriptionList.kt — TaskDescriptionList
+- TeenQuestHeading.kt — TeenQuestHeading
+- TrackerHistoryCards.kt — TrackerHistoryCards
+- VacationModeControls.kt — VacationModeControls, VacationDateField
+- BrandLaunchScreen.kt — BrandLaunchScreen
+- ConfirmedMascot.kt — ConfirmedMascot, CompanionMotionSettings
+- health/PrivateCycleActivity.kt — RestorePanel, ControlsScreen, Screen, PeriodEditor, ObservationEditor, MonthGrid, cycleChipColors, CycleDateCard, CycleDatePickerCard
+- MainActivity.kt — Greeting, GreetingPreview
+- Phase2SetupScreen.kt — Phase2SetupScreen
+- Phase5AssetPreview.kt — Phase5AssetPreview, LauncherSample
+- TeenDesignPreview.kt — TeenDesignPreview, TeenTodayResultCard, TeenTaskSummary, TeenTodayProgressCard, TeenScorePortraitHeader
+- TeenHistoryCards.kt — TeenDaySummaryCards, TeenHistoryTaskCard, TeenHistoryExplanation
+- TeenLevelPanel.kt — TeenLevelPanel, HeroSummary
+- TeenPushSetup.kt — TeenPushSetup
+- TeenQuestPresentation.kt — TeenQuestCard
+- TeenQuestScreen.kt — TeenQuestScreen, TaskReminderCards
+- TeenRewardsScreen.kt — TeenRewardsScreen, TeenRewardsContent
+- TeenTrackerArt.kt — TeenGirlSprite
+- ui/theme/Theme.kt — PetalQuestTheme
+- FamilyMenu.kt — FamilyMenu
+- ParentAdventureLevels.kt — ParentAdventureLevels, AdventureProgress, AdventurePrizes
+- ParentAppSize.kt — sizePreferences, selectedSize, ParentAppSizing, ParentAppSizeControl
+- ParentBrandLaunchScreen.kt — ParentBrandLaunchScreen
+- ParentDashboard.kt — ParentDashboard, ParentReviewButtons, ParentIdentityHeader, ParentMetricsRow, ParentMetric, ParentDailyProgress, ParentPrimaryAction, ParentTaskCard, ParentReviewAttentionBadge, parentReviewOutcomeColors, parentReviewDecisionColors, ParentReviewDateSelector, ParentCatalogueEditor, ParentAdjustments, ParentCalendar, ParentPublicationMetrics, ParentHistoryHeading, DeductionDetails, DeductionMetric
+- ParentFigmaPreview.kt — ParentFigmaPreview
+- ParentHistory.kt — HistoryQuest
+- ParentMonthStatsScreen.kt — ParentMonthStatsScreen
+- ParentPersonalReminders.kt — ParentPersonalReminders
+- ParentProgressHistoryCarousel.kt — ParentProgressHistoryCarousel
+- ParentPushSetup.kt — ParentPushSetup
+- ParentRewardsNavigation.kt — ParentRewardsNavigation
+- ParentRewardsScreen.kt — ParentRewardsScreen, ParentRewardsContent, FrozenTag
+- ParentRoutineEditor.kt — ParentRoutineEditor
+- ParentSelectedDateCard.kt — ParentSelectedDateCard
+- PasswordRecoveryPanel.kt — PasswordRecoveryPanel

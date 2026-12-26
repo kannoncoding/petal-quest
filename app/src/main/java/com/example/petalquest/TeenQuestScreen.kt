@@ -81,8 +81,9 @@ internal fun TeenQuestScreen(member: Membership, session: Session, service: Fami
  val screenContext=androidx.compose.ui.platform.LocalContext.current
  var page by remember { mutableStateOf((screenContext as? MainActivity)?.intent?.getStringExtra("teen_ui_page")?.takeIf { it in listOf("Today","Quests","Reminders","Rewards") } ?: "Today") }
  androidx.activity.compose.BackHandler(enabled=page!="Today") { page="Today" }
- val contentScroll=rememberScrollState()
- LaunchedEffect(page) { contentScroll.scrollTo(0);if(page=="Today") resumeRefreshPending=true }
+ val scrolls=com.petalquest.core.ui.rememberPetalScrolls(session.generation,member.familyId,member.actorId)
+ val contentScroll=scrolls(page)
+ LaunchedEffect(page) { if(page=="Today") resumeRefreshPending=true }
  var range by remember { mutableStateOf("Week") }
  var familyToday by remember { mutableStateOf(dateText(Calendar.getInstance(familyZone))) }
  var anchor by remember { mutableStateOf(familyToday) }

@@ -54,3 +54,6 @@ internal data class TeenLevel(
         else -> quests.map { it.fraction }.average().toFloat()
     }
 }
+
+internal fun isNewPeak(previousBest: Int, confirmedBest: Int, current: Int): Boolean =
+    previousBest >= 0 && confirmedBest > previousBest && current == confirmedBest

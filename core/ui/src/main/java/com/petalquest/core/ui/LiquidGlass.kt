@@ -24,7 +24,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private const val glide = 380
+private const val glide = PetalMotion.Lens
 
 @Composable
 fun Modifier.petalAmbient(): Modifier {
@@ -87,12 +87,12 @@ fun Modifier.petalArrival(destination: String): Modifier {
         if (previous != destination) {
             previous = destination
             phase.snapTo(0f)
-            phase.animateTo(1f,tween(glide, easing = LinearOutSlowInEasing))
+            phase.animateTo(1f,tween(PetalMotion.Arrival, easing = LinearOutSlowInEasing))
         }
     }
     return graphicsLayer {
-        alpha = .68f + .32f * phase.value
-        translationY = 16.dp.toPx() * (1f - phase.value)
+        alpha = .88f + .12f * phase.value
+        translationY = PetalMotion.TravelDp.dp.toPx() * (1f - phase.value)
     }
 }
 
@@ -116,10 +116,12 @@ fun PetalNavigationBar(items: List<PetalNavItem>, selectedKey: String, onSelect:
     val pill = RoundedCornerShape(50)
     val scroll = rememberScrollState()
     val active = items.indexOfFirst { it.key == selectedKey }
-    val minimum = items.map { item ->
+    val tick = petalSelectionFeedback()
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val minimum = remember(items, style, density, measurer) { items.map { item ->
         with(density) { measurer.measure(item.label,style = style,softWrap = false).size.width.toDp() }
             .plus(8.dp).coerceAtLeast(50.dp)
-    }
+    } }
     BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=10.dp,vertical=8.dp)
         .glassRim(pill).background(colors.surface.copy(alpha=if(dark) .75f else .84f))
         .background(Brush.linearGradient(listOf(colors.primary.copy(alpha=.14f),Color.Transparent,colors.primary.copy(alpha=.09f))))
@@ -140,19 +142,25 @@ fun PetalNavigationBar(items: List<PetalNavItem>, selectedKey: String, onSelect:
             if(active >= 0) Box(Modifier.matchParentSize().drawWithCache {
                 val radius = (size.height / 2).coerceAtLeast(1f)
                 val accent = colors.primary
+                val halo = Brush.radialGradient(listOf(accent.copy(alpha=.22f),Color.Transparent),
+                    Offset.Zero,radius*1.65f)
                 onDrawBehind {
                     val w = width.toPx()
                     val x = left.toPx()
                     val centerX = if(layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) x+w/2 else size.width-x-w/2
-                    drawCircle(Brush.radialGradient(listOf(accent.copy(alpha=.22f),Color.Transparent),
-                        Offset(centerX,radius),radius*1.65f),radius*1.65f,Offset(centerX,radius))
+                    translate(centerX, radius) { drawCircle(halo,radius*1.65f,Offset.Zero) }
                 }
             })
             Row(Modifier.selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
                 items.forEachIndexed { index,item ->
                     val selected = index == active
-                    val scale by animateFloatAsState(if(selected) 1.11f else 1f,tween(glide),label="Tab icon")
-                    Column(Modifier.width(widths[index]).selectable(selected=selected,interactionSource=remember(item.key) { androidx.compose.foundation.interaction.MutableInteractionSource() },indication=null,role=Role.Tab,onClick={onSelect(item.key)})
+                    val scale by animateFloatAsState(if(selected) PetalMotion.SelectedScale else 1f,tween(PetalMotion.Selection),label="Tab icon")
+                    val source = remember(item.key) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Column(Modifier.width(widths[index]).petalPress(source).selectable(selected=selected,
+                        interactionSource=source,indication=null,role=Role.Tab,onClick={
+                            if (!selected) tick()
+                            onSelect(item.key)
+                        })
                         .heightIn(min=64.dp).padding(vertical=6.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)) {
@@ -164,7 +172,10 @@ fun PetalNavigationBar(items: List<PetalNavItem>, selectedKey: String, onSelect:
             }
             if(active >= 0) Box(Modifier.matchParentSize()) {
                 Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(left.roundToPx(),0) }
-                    .width(width).fillMaxHeight().glassRim(pill,true)
+                    .width(target).fillMaxHeight().graphicsLayer {
+                        transformOrigin = TransformOrigin(if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 0f else 1f, .5f)
+                        scaleX = width.value / target.value.coerceAtLeast(1f)
+                    }.glassRim(pill,true)
                     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.23f),
                         colors.primary.copy(alpha=.06f),Color.Transparent,colors.primary.copy(alpha=.17f))))) {
                     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.52f).height(2.dp)
@@ -176,7 +187,8 @@ fun PetalNavigationBar(items: List<PetalNavItem>, selectedKey: String, onSelect:
 }
 
 @Composable
-fun GlassPortrait(label: String, score: Int, completed: Int?, crying: Boolean, detail: String? = null) {
+fun GlassPortrait(label: String, score: Int, completed: Int?, crying: Boolean, detail: String? = null, evolve: Boolean = false) {
+    val stage = if (evolve && !crying) natalieStage(score, completed, false).toLong() else null
     val color = MaterialTheme.colorScheme
     val large = LocalDensity.current.fontScale > 1.28f
     BoxWithConstraints(Modifier.fillMaxWidth().glassRim(RoundedCornerShape(24.dp)).petalCardGradient()) {
@@ -190,8 +202,8 @@ fun GlassPortrait(label: String, score: Int, completed: Int?, crying: Boolean, d
                 fontWeight=androidx.compose.ui.text.font.FontWeight.Bold),color=color.onSurface)
             Text("/ 100",style=MaterialTheme.typography.titleMedium)
             detail?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
-            if(stacked) NatalieSprite(score,completed,crying,Modifier.fillMaxWidth().height(228.dp),floral=false)
+            if(stacked) NatalieSprite(score,completed,crying,Modifier.fillMaxWidth().height(228.dp).petalHighlight(stage,PetalMotion.Evolution),floral=false)
         }
-        if(!stacked) NatalieSprite(score,completed,crying,Modifier.align(Alignment.CenterEnd).fillMaxWidth(.53f).height(229.dp),floral=false)
+        if(!stacked) NatalieSprite(score,completed,crying,Modifier.align(Alignment.CenterEnd).fillMaxWidth(.53f).height(229.dp).petalHighlight(stage,PetalMotion.Evolution),floral=false)
     }
 }

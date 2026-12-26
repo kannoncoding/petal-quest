@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,12 +36,15 @@ internal fun BrandLaunchScreen(onComplete: (() -> Unit)? = null) {
     if (onComplete != null) {
         LaunchedEffect(showingCat) {
             withFrameNanos { }
-            delay(2000L)
+            delay(com.petalquest.core.ui.PetalMotion.BrandHold)
             if (showingCat) showingCat = false else complete?.invoke()
         }
     }
+    val launch = if (onComplete == null) Modifier else Modifier.clickable(
+        interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        indication = null, onClickLabel = "Skip intro", onClick = onComplete)
     if (catPainter != null && showingCat) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF000904))) {
+        BoxWithConstraints(launch.fillMaxSize().background(Color(0xFF000904))) {
             Image(
                 painter = catPainter,
                 contentDescription = "CAT",
@@ -51,7 +55,7 @@ internal fun BrandLaunchScreen(onComplete: (() -> Unit)? = null) {
         return
     }
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF101520))
+        modifier = launch.fillMaxSize().background(Color(0xFF101520))
             .safeDrawingPadding().padding(24.dp),
         contentAlignment = Alignment.Center
     ) {

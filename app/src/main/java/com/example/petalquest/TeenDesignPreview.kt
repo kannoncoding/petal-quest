@@ -190,15 +190,12 @@ internal fun todayProgress(data:JSONObject,pending:List<PendingOperation>,today:
 internal fun TeenTodayProgressCard(progress:TodayProgress?,savedView:Boolean) {
     PetalCard(modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        TeenScorePortraitHeader(if(progress?.finalized==true) "TODAY'S PUBLISHED RESULT" else "TODAY'S PROGRESS",progress?.let { "Today's score: ${it.portraitScore}/100" },progress?.portraitScore,progress?.crying==true,progress?.completed)
+        TeenScorePortraitHeader(if(progress?.finalized==true) "TODAY'S PUBLISHED RESULT" else "TODAY'S PROGRESS",progress?.let { "Today's score: ${it.portraitScore}/100" },progress?.portraitScore,progress?.crying==true,progress?.completed,evolve=true)
         if(progress==null) {
             Text("Connect once to load today's confirmed score inputs.")
         } else {
             val (confirmedSegment,pendingSegment)=teenProgressSegments(progress)
-            Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.background)) {
-                if(confirmedSegment>0) Box(Modifier.fillMaxHeight().fillMaxWidth(confirmedSegment/100f).background(MaterialTheme.colorScheme.primary))
-                if(pendingSegment>0) Box(Modifier.fillMaxHeight().fillMaxWidth(pendingSegment.toFloat()/(100-confirmedSegment).coerceAtLeast(1)).background(MaterialTheme.colorScheme.secondary))
-            }
+            com.petalquest.core.ui.PetalTrack(confirmedSegment,pendingSegment)
             Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) { Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(2.dp)));Text("Confirmed",style=MaterialTheme.typography.bodySmall) }
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) { Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.secondary,RoundedCornerShape(2.dp)));Text("Awaiting review",style=MaterialTheme.typography.bodySmall) }
@@ -216,9 +213,9 @@ internal fun TeenTodayProgressCard(progress:TodayProgress?,savedView:Boolean) {
 }
 
 @Composable
-private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,crying:Boolean=false,completed:Int?=null) {
+private fun TeenScorePortraitHeader(eyebrow:String,title:String?,score:Int?,crying:Boolean=false,completed:Int?=null,evolve:Boolean=false) {
     if (score != null) {
-        GlassPortrait(eyebrow,score,completed,crying,title?.takeUnless { it.startsWith("Today's score") })
+        GlassPortrait(eyebrow,score,completed,crying,title?.takeUnless { it.startsWith("Today's score") },evolve)
         return
     }
     val fontScale=LocalDensity.current.fontScale

@@ -73,7 +73,7 @@ internal fun TeenQuestCard(task:JSONObject,corrections:List<JSONObject>,reminder
     status=="returned" -> "Returned for changes"
     else -> status.replace('_',' ')
    }
-   Text(statusLabel,color=tint)
+   com.petalquest.core.ui.PetalStatusBadge(statusLabel,tone)
    if(status!="approved") (correction?.teenValue("created_at") ?: listOf("reviewed_at","approved_at","rejected_at","returned_at").firstNotNullOfOrNull { task.teenValue(it) })?.let(::teenTimestamp)?.takeIf { it.isNotBlank() }?.let { Text(it,style=MaterialTheme.typography.bodySmall,color=tint) }
    TaskReminderCards(reminders,teenTaskId(task))
    correction?.teenValue("reason")?.let(::teenAuthoredNote)?.let { Text(it,color=tint) }

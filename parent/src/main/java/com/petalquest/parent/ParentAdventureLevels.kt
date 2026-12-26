@@ -121,10 +121,10 @@ private fun AdventureProgress(data: JSONObject, teenName: String) {
                 val current = quest.optInt("current")
                 val target = quest.optInt("target")
                 Text("${quest.optString("label")} · $current / $target")
-                if (target > 0) LinearProgressIndicator(
-                    progress = { (current.toFloat() / target).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (target > 0) {
+                    val progress = com.petalquest.core.ui.petalProgress(current.toFloat() / target)
+                    LinearProgressIndicator(progress = { progress.value }, modifier = Modifier.fillMaxWidth())
+                }
             }
             if (data.optInt("next_level") <= data.optInt("best")) {
                 Text("Returning to a level does not earn its rewards again.")

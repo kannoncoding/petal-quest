@@ -1,6 +1,8 @@
 package com.example.petalquest
 
 import android.content.Context
+import com.petalquest.core.ui.PetalMotion
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +58,7 @@ internal fun TeenLevelPanel(state: LevelPanelState, home: Boolean, retry: () -> 
     var collection by remember(visit) { mutableStateOf(false) }
     val data = state.data
     val prefs = remember { context.getSharedPreferences("hero-badges", Context.MODE_PRIVATE) }
-    var selected by remember { mutableIntStateOf(prefs.getInt(state.owner, 0)) }
+    var selected by remember(state.owner) { mutableIntStateOf(prefs.getInt(state.owner, 0)) }
     val equipped = data?.equipped(selected)
     if (home) PetalSectionCard(title = "ADVENTURE LEVEL") {
         if (data != null) {
@@ -77,11 +79,30 @@ internal fun TeenLevelPanel(state: LevelPanelState, home: Boolean, retry: () -> 
         manual = false
         collection = false
     }
+    var milestone by remember(state.owner, data.level) { mutableStateOf(false) }
+    LaunchedEffect(state.owner, data.best, data.level, state.failed, state.loadedVisit) {
+        if (state.failed || state.loadedVisit != visit) return@LaunchedEffect
+        val key = "best-seen/" + state.owner
+        val seen = prefs.getInt(key, -1)
+        if (data.best > seen) {
+            prefs.edit().putInt(key, data.best).apply()
+            milestone = isNewPeak(seen, data.best, data.level)
+        }
+    }
     AlertDialog(
         onDismissRequest = { if (collection) collection = false else close() },
         text = {
             key(collection) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (milestone && !collection) {
+                        val reveal = remember { androidx.compose.animation.core.Animatable(0f) }
+                        LaunchedEffect(Unit) {
+                            reveal.animateTo(1f, androidx.compose.animation.core.tween(PetalMotion.Level))
+                        }
+                        Text("✦  New best · Level ${data.level}", Modifier.fillMaxWidth().graphicsLayer {
+                            alpha = .75f + reveal.value * .25f
+                        }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                     HeroSummary(data, equipped)
                     if (state.failed) Text("Last known level · refresh from Home")
                     if (collection) {
@@ -108,8 +129,9 @@ internal fun TeenLevelPanel(state: LevelPanelState, home: Boolean, retry: () -> 
                             else if (next.description.isNotEmpty()) Text(next.description)
                             Text("Level Quests", style = MaterialTheme.typography.titleMedium)
                             data.quests.forEach {
-                                Text("${it.label} · ${it.current}/${it.target}")
-                                LinearProgressIndicator(progress = { it.fraction }, modifier = Modifier.fillMaxWidth())
+                                Text((if (it.current >= it.target) "✓  " else "") + "${it.label} · ${it.current}/${it.target}")
+                                val progressState = com.petalquest.core.ui.petalProgress(it.fraction)
+                                LinearProgressIndicator(progress = { progressState.value }, modifier = Modifier.fillMaxWidth())
                             }
                             Text("Only finalized days count.", style = MaterialTheme.typography.bodySmall)
                         }
@@ -117,7 +139,7 @@ internal fun TeenLevelPanel(state: LevelPanelState, home: Boolean, retry: () -> 
                 }
             }
         },
-        dismissButton = { TextButton(onClick = { collection = !collection }) {
+        dismissButton = { TextButton(onClick = { milestone = false; collection = !collection }) {
             Text(if (collection) "Level Quests" else "Rewards & badges")
         } },
         confirmButton = { Button(onClick = ::close) { Text("Continue Adventure") } }
@@ -139,5 +161,6 @@ private fun HeroSummary(data: TeenLevel, equipped: LevelPrize?) {
         }
     }
     Text(data.next?.let { "Level ${it.level} quests · ${(data.progress * 100).toInt()}%" } ?: "Top level reached!")
-    LinearProgressIndicator(progress = { data.progress }, modifier = Modifier.fillMaxWidth())
+    val progressState = com.petalquest.core.ui.petalProgress(data.progress)
+    LinearProgressIndicator(progress = { progressState.value }, modifier = Modifier.fillMaxWidth())
 }

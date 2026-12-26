@@ -84,7 +84,7 @@ internal fun TeenRewardsContent(state:JSONObject?,loading:Boolean=false,error:St
   val columns=if(LocalDensity.current.fontScale>=1.5f) 1 else if(maxWidth>=400.dp) 3 else 2
   Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
    privileges.chunked(columns).forEach { row -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-    row.forEach { item -> PetalCard(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=item },colors=CardDefaults.cardColors(containerColor=if(item.optBoolean("active")) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+    row.forEach { item -> PetalCard(onClick={ popup=item },modifier=Modifier.weight(1f).heightIn(min=88.dp),colors=CardDefaults.cardColors(containerColor=if(item.optBoolean("active")) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
      Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(item.privilegeLabel(),style=MaterialTheme.typography.titleSmall);Text(if(item.optBoolean("active")) "Active" else "Inactive",style=MaterialTheme.typography.labelMedium) }
     } }
     repeat(columns-row.size) { Spacer(Modifier.weight(1f)) }
@@ -93,7 +93,7 @@ internal fun TeenRewardsContent(state:JSONObject?,loading:Boolean=false,error:St
  }
  if(current!=null) {
   val skin=JSONObject().put("key","skin-care").put("title","Skin Care").put("active",current.optBoolean("skincare_active"))
-  PetalCard(Modifier.fillMaxWidth().clickable { popup=skin },colors=CardDefaults.cardColors(containerColor=if(skin.optBoolean("active")) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+  PetalCard(onClick={ popup=skin },modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=if(skin.optBoolean("active")) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text("Skin Care",style=MaterialTheme.typography.titleMedium);Text(if(skin.optBoolean("active")) "Active" else "Inactive");Text("Qualifies at 91 points or above, with Parent confirmation.",style=MaterialTheme.typography.bodySmall) }
   }
  }

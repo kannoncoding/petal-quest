@@ -68,9 +68,11 @@ fun PetalCoinBalance(label: String, coins: Long?, onOpenRewards: () -> Unit) {
     } else {
         MaterialTheme.typography.headlineMedium
     }
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
+        interactionSource = source,
         onClick = onOpenRewards,
-        modifier = Modifier.fillMaxWidth().glassRim(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
+        modifier = Modifier.fillMaxWidth().petalPress(source).glassRim(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = colors.primaryContainer.copy(alpha=.62f),
     ) {
@@ -79,7 +81,7 @@ fun PetalCoinBalance(label: String, coins: Long?, onOpenRewards: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            rank?.let { CoinSprite(it, null, Modifier.size(44.dp)) }
+            rank?.let { CoinSprite(it, null, Modifier.size(44.dp).petalHighlight(coins)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 if (coins == null) {
