@@ -10,7 +10,7 @@ fun isRejectedParentActionStatus(status: Int): Boolean = status in 400..499 && s
 
 /** Reads only user-confirmed unresolved actions with a previously committed request identity. */
 internal class ParentConfirmedRetries(private val runtime: FamilySync) {
- private val allowed=setOf("apply_parent_daily_rewards","set_parent_privilege","set_phone_access","redeem_parent_reward","approve_frozen_reward","redeem_manual_reward","send_task_reminder","set_vacation_schedule","end_vacation_mode","cancel_vacation_change","finalize_complete_day","enter_deduction","review_reward_request","confirm_cash_outcome","review_extra_outcome","correct_occurrence","offer_bonus","review_bonus","reverse_deduction","resolve_day_appeal","save_reflection_note","save_catalogue_version","save_task_catalogue","save_assigned_routine","review_submission_checked")
+ private val allowed=setOf("apply_parent_daily_rewards","set_parent_privilege","set_phone_access","unlock_phone_early","redeem_parent_reward","approve_frozen_reward","redeem_manual_reward","send_task_reminder","set_vacation_schedule","end_vacation_mode","cancel_vacation_change","finalize_complete_day","enter_deduction","review_reward_request","confirm_cash_outcome","review_extra_outcome","correct_occurrence","offer_bonus","review_bonus","reverse_deduction","resolve_day_appeal","save_reflection_note","save_catalogue_version","save_task_catalogue","save_assigned_routine","review_submission_checked")
  suspend fun drain(expected: Session): Boolean {
   val prefs=runtime.context.getSharedPreferences("parent-actions-${expected.generation}",Context.MODE_PRIVATE)
   val saved=prefs.getString("unresolved-actions",null) ?: return false

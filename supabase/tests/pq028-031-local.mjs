@@ -173,6 +173,18 @@ try{
  await as(U,()=>rpc('register_health_installation',[I2,randomUUID()]));
  assert.equal((await create(randomUUID(),daysAgo(8),daysAgo(7))).status,'saved');
  assert.equal(await val("select count(*)::int from pg_proc where pronamespace='public'::regnamespace and proname in ('create_shared_cycle','sync_shared_cycles') and has_function_privilege('anon',oid,'execute')"),0);
+ await db.exec(await fs.readFile(path.join(root,'pq035-early-unlock.sql'),'utf8'));
+ const rid=randomUUID(),unlock=(user,days=7,key=rid)=>as(user,()=>rpc('unlock_phone_early',[days,F,T,3,true,key]));
+ const frozenBefore=await val('select petal_private.coin_freeze($1,$2)',[F,T]);
+ for(const user of [P2,U,B])await assert.rejects(()=>unlock(user));
+ for(const days of [0,3,8])await assert.rejects(()=>unlock(P,days));
+ await assert.rejects(()=>as(P,()=>rpc('set_phone_access',[F,T,3,true,randomUUID()])),/attitude_streak_required/);
+ await unlock(P);await unlock(P);
+ await assert.rejects(()=>unlock(P,7,randomUUID()),/stale_phone_action/);
+ assert.equal((await as(U,()=>rpc('get_teen_rewards',[]))).phone_access.locked,false);
+ assert.deepEqual(await val('select petal_private.coin_freeze($1,$2)',[F,T]),frozenBefore);
+ assert.equal(await val('select early_days from petal_private.phone_access_events where request_id=$1',[rid]),7);
+ console.log('PASS early unlock, authority, stale count, retry, Teen state and isolation');
  console.log('PASS ambiguous devices, enrollment rotation and anonymous access');
  console.log('PASS new shared cycles, consent, active roles, stale edits, offline delivery, phone lock and duplicate prevention');
  console.log('PASS overlapping and ongoing dates, revoked parent and anonymous controls');

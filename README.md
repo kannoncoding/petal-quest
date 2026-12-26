@@ -1,5 +1,7 @@
 # Petal Quest Android
 
+Deferred family-testing requests are tracked in the [parking lot](docs/Parking-Lot.md).
+
 Separate Teen and Parent applications with shared Kotlin/Compose and Java/Room modules. Phase 6 development foundation is accepted as complete (2026-10-21); see docs/phase6/Completion-Report.md for evidence and limitations.
 
 ## Modules

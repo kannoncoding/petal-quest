@@ -96,7 +96,7 @@ fun FamilyAccessScreen(isParent: Boolean, config: ServiceConfig, localData: Loca
   }
  }
  val accountContent: @Composable () -> Unit = {
- Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+ Column(modifier.fillMaxSize().petalAmbient().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
   Text(if(isParent) "Parent account" else "Your family",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Text(if(session == null) { if(isParent) "Welcome back" else "Connect to your family" } else "Family settings",style=MaterialTheme.typography.headlineLarge)
   Text(if(isParent) "Manage your family’s quests and rewards." else "Your quests, progress and family connection.",color=MaterialTheme.colorScheme.onSurfaceVariant)

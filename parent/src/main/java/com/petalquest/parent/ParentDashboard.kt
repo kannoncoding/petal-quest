@@ -355,8 +355,9 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
   Button(enabled=enabled && !dayFinalized && publicationBlocker==null,onClick={propose("Publish result for $date. Unsubmitted duties contribute zero.\nService preview · actual ${publicationPreview?.words("actual_score")} · Today's Total Points ${publicationPreview?.words("protected_score")} · expected XP ${publicationPreview?.words("earned_xp")} · expected coins ${publicationPreview?.words("coins_earned")}.\nThe service checks the latest result before publication.","finalize_complete_day",JSONObject().put("p_teen_id",selectedTeen).put("p_local_date",date))}) { Text(if(dayFinalized) "Day Finalized!" else "Finalize this day") }
   if(!stale && !dayFinalized) publicationBlocker?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
   if(period=="Day" && selectedSummary?.words("status")=="pending" && publicationPreview!=null) {
-   ParentPublicationMetrics(publicationPreview)
-
+   ParentPublicationMetrics(publicationPreview,dashboard,date)
+  } else if(period=="Day") {
+   DeductionMetric(dashboard,date,Modifier.fillMaxWidth())
   }
   // Stable partition preserves tracker ordering within each group.
   val pendingIds=pending.map { it.words("id") }.toSet()
@@ -409,7 +410,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    ParentPrimaryAction("Adjust a recorded decision") { section="Adjust" }
   }
   Text("Fixed deductions",style=MaterialTheme.typography.titleMedium)
-  listOf("dirty-lunchbag" to "Dirty lunchbag · 5", "torn-clothes" to "Torn clothes · 20", "instructions" to "Instructions not followed · 6", "shower-items" to "Shower items forgotten · 4", "messy-items" to "Messy items · 5").forEach { (key,label) ->
+  fixedDeductionLabels.forEach { (key,label) ->
    OutlinedButton(modifier=Modifier.fillMaxWidth(),colors=parentReviewDecisionColors(true),enabled=enabled && period=="Day",onClick={propose("Enter $label for $date", "enter_deduction",JSONObject().put("p_teen_id",selectedTeen).put("p_local_date",date).put("p_deduction_key",key).put("p_entry_id",UUID.randomUUID().toString()))}) { Text(label) }
   }
  }
@@ -465,8 +466,16 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    HistoryQuest(historyValue(taskDisplayCopy(row).title),row.historyField("points_snapshot") ?: row.historyField("points"),
     decision,row.historyField("review_note"),petalStatusTone(decision.orEmpty()))
   }
+   if(period=="Day" || dashboard.rows("deductions").isNotEmpty()) {
+    Text("Deductions",style=MaterialTheme.typography.titleMedium)
+    val dates=if(period=="Day") listOf(date) else dashboard.rows("deductions").map { it.words("local_date") }.distinct().sortedDescending()
+    dates.forEach { day ->
+     if(period!="Day") Text(day)
+     DeductionDetails(dashboard,day)
+    }
+   }
   var audit by remember(date,selectedTeen) { mutableStateOf(false) }
-  if(listOf("occurrence_corrections","bonus_activities","reflection_notes","review_history","deductions","wallet_events","parent_actions","day_appeals").any { dashboard.rows(it).isNotEmpty() }) {
+  if(listOf("occurrence_corrections","bonus_activities","reflection_notes","review_history","wallet_events","parent_actions","day_appeals").any { dashboard.rows(it).isNotEmpty() }) {
    TextButton(onClick={audit=!audit}) { Text(if(audit) "Hide activity and decisions" else "Show activity and decisions") }
   }
   if(audit) {
@@ -483,8 +492,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    dashboard.rows("reflection_notes").forEach { row -> PetalSectionCard { Text("Parent reflection · ${row.words("local_date")}");Text(row.words("text","")) } }
    if(dashboard.rows("review_history").isNotEmpty()) ParentHistoryHeading("Review audit","The review audit records who reviewed each submission, when they reviewed it, and the saved decision and note.")
    dashboard.rows("review_history").forEach { row -> PetalSectionCard { Text("${parentLabel(row.words("parent_user_id"))} · ${formatParentTimestamp(row.words("created_at",row.words("reviewed_at")))} · ${row.words("outcome",row.words("status"))} · ${row.words("review_note",row.words("note","No note"))}",color=petalStatusColor(petalStatusTone(row.words("outcome",row.words("status"))))) } }
-   if(dashboard.rows("deductions").isNotEmpty()) ParentHistoryHeading("Deductions","Deductions record the point adjustments saved for the selected day.")
-   dashboard.rows("deductions").forEach { row -> PetalSectionCard { Text("${row.words("local_date")} · ${row.words("points",row.words("magnitude"))} points · ${formatParentTimestamp(row.words("created_at"))}") } }
+
    if(dashboard.rows("wallet_events").isNotEmpty()) ParentHistoryHeading("Wallet history","Wallet history records changes to earned XP and coins.")
    dashboard.rows("wallet_events").forEach { row -> PetalSectionCard { Text("${formatParentTimestamp(row.words("local_date",row.words("created_at")))} · XP ${row.words("earned_xp_delta","0")} · coins ${row.words("coin_delta","0")}") } }
    if(dashboard.rows("parent_actions").isNotEmpty()) ParentHistoryHeading("Parent decisions","Parent decisions preserve the deciding Parent, time, outcome and note.")
@@ -539,7 +547,9 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    else -> true
   }
  }
+ val earlyUnlock=actions.singleOrNull()?.rpc=="unlock_phone_early"
  val confirmationTitle=when {
+  earlyUnlock -> "Unlock phone early?"
   reminderAction -> "Send task reminder?"
   excuseAction -> "Excuse this quest?"
   actions.size==1 && actions.first().warning!=null -> {
@@ -638,7 +648,7 @@ fun ParentDashboard(member: Membership, session: Session, service: FamilyService
    }
    finally { com.petalquest.core.sync.FamilySync.get()?.kick();confirmation=null;try { reload() } catch(e: Exception) { stale=true };busy=false }
   }
- }) { Text(if(reminderAction) "Send reminder" else if(actions.size==1 && actions[0].warning!=null) { if(actions[0].args.optString("p_outcome")=="approved") "Approve task" else "Fail task" } else "Confirm ${actions.size} action(s)") }},dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) { Text("Keep reviewing") }}) }
+ }) { Text(if(earlyUnlock) "Unlock now" else if(reminderAction) "Send reminder" else if(actions.size==1 && actions[0].warning!=null) { if(actions[0].args.optString("p_outcome")=="approved") "Approve task" else "Fail task" } else "Confirm ${actions.size} action(s)") }},dismissButton={TextButton(enabled=!busy,onClick={confirmation=null}) { Text(if(earlyUnlock) "Cancel" else "Keep reviewing") }}) }
  if(confirmation==null) decisionError?.let { error -> AlertDialog(onDismissRequest={decisionError=null},title={Text("Decision not fully confirmed")},text={Text(error)},confirmButton={TextButton(onClick={decisionError=null}) { Text("OK") }}) }
  discardRejected?.let { (action,id) ->
   AlertDialog(onDismissRequest={discardRejected=null},title={Text("Discard this rejected decision?")},text={Text("${action.title}\n\nThis removes the saved retry from this phone. It does not change the family schedule or records.")},
@@ -987,7 +997,7 @@ internal fun ParentCalendar(date: String,period: String,enabled: Boolean,onSelec
 }
 
 @Composable
-internal fun ParentPublicationMetrics(publicationPreview: JSONObject) {
+internal fun ParentPublicationMetrics(publicationPreview: JSONObject,dashboard:JSONObject,date:String) {
    listOf(
     Triple("Actual points",publicationPreview.words("actual_score"),MaterialTheme.colorScheme.primary),
     Triple("Today's Total Points",publicationPreview.words("protected_score"),MaterialTheme.colorScheme.primary),
@@ -998,7 +1008,8 @@ internal fun ParentPublicationMetrics(publicationPreview: JSONObject) {
    ).chunked(2).forEach { metrics ->
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
      metrics.forEach { (label,value,tint) ->
-      PetalCard(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f))) {
+      if(label=="Deductions") DeductionMetric(dashboard,date,Modifier.weight(1f),value)
+      else PetalCard(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=0.12f))) {
        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Text(label,style=MaterialTheme.typography.labelMedium,color=tint)
         Text(value,style=MaterialTheme.typography.headlineSmall,color=tint)
@@ -1021,4 +1032,47 @@ private fun ParentHistoryHeading(title:String,explanation:String) {
  }
  if(showExplanation) AlertDialog(onDismissRequest={showExplanation=false},title={Text(title)},
   text={Text(explanation)},confirmButton={TextButton(onClick={showExplanation=false}) { Text("Got it") }})
+}
+
+private val fixedDeductionLabels=listOf("dirty-lunchbag" to "Dirty lunchbag · 5", "torn-clothes" to "Torn clothes · 20", "instructions" to "Instructions not followed · 6", "shower-items" to "Shower items forgotten · 4", "messy-items" to "Messy items · 5")
+private val deductionNames=fixedDeductionLabels.associate { it.first to it.second.substringBefore(" ·") }
+internal data class DeductionLine(val name:String,val points:Int,val reversed:Boolean,val at:java.time.Instant?) {
+ val time:String get()=at?.let { java.time.format.DateTimeFormatter.ofPattern("h:mm a",java.util.Locale.US)
+  .withZone(java.time.ZoneId.of("America/Costa_Rica")).format(it) } ?: "Time unavailable"
+}
+internal fun deductionLines(data:JSONObject,date:String):List<DeductionLine> {
+ val reversed=data.rows("deduction_reversals").map { it.optString("entry_id") }.toSet()
+ return data.rows("deductions").filter { it.optString("local_date")==date }.map { row ->
+  val key=row.words("deduction_key")
+  DeductionLine(deductionNames[key] ?: key.replace('-',' '),row.optInt("points",row.optInt("magnitude")),
+   row.optString("id") in reversed || row.optBoolean("reversed") || !row.isNull("reversed_at"),
+   runCatching { java.time.OffsetDateTime.parse(row.getString("created_at")).toInstant() }.getOrNull())
+ }.sortedByDescending { it.at }
+}
+@Composable private fun DeductionDetails(data:JSONObject,date:String) {
+ val lines=deductionLines(data,date)
+ if(lines.isEmpty()) Text("No deductions for this day.")
+ lines.forEach { line ->
+  PetalSectionCard {
+   Text(line.name,style=MaterialTheme.typography.titleMedium)
+   Text("${line.time} · −${line.points} pts"+if(line.reversed) " · Reversed" else "",
+    color=if(line.reversed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+  }
+ }
+}
+@Composable private fun DeductionMetric(data:JSONObject,date:String,modifier:Modifier,preview:String?=null) {
+ var open by remember(date) { mutableStateOf(false) }
+ val total=preview ?: deductionLines(data,date).filterNot { it.reversed }.sumOf { it.points }.toString()
+ val tint=MaterialTheme.colorScheme.error
+ PetalCard(onClick={open=true},modifier=modifier,colors=CardDefaults.cardColors(containerColor=tint.copy(alpha=.12f))) {
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+   Text("Deductions",style=MaterialTheme.typography.labelMedium,color=tint)
+   Text("$total ›",style=MaterialTheme.typography.headlineSmall,color=tint)
+  }
+ }
+ if(open) AlertDialog(onDismissRequest={open=false},title={Text("Deductions · $total pts")},
+  text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+   Text(date)
+   DeductionDetails(data,date)
+  }},confirmButton={TextButton(onClick={open=false}) { Text("Close") }})
 }

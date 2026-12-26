@@ -1,5 +1,8 @@
 package com.petalquest.core.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -31,6 +34,15 @@ fun Modifier.petalAmbient(): Modifier {
     val tones = remember(palette) { paletteSwatch(palette) }
     val first = tones[if (tones.size >= 4) 2 else 0]
     val last = tones[if (tones.size == 4) 1 else if (tones.size >= 5) 3 else 1]
+    val flowers = androidx.compose.ui.res.painterResource(R.drawable.pq_flower_backdrop)
+    val muted = remember {
+        val matrix = androidx.compose.ui.graphics.ColorMatrix()
+        matrix.setToSaturation(.76f)
+        for (row in 0..2) for (column in 0..2) {
+            matrix[row, column] = matrix[row, column] * .78f
+        }
+        androidx.compose.ui.graphics.ColorFilter.colorMatrix(matrix)
+    }
     return background(base).drawWithCache {
         val alpha = if (dark) .37f else .24f
         fun glow(color: Color, x: Float, y: Float) = Brush.radialGradient(
@@ -39,7 +51,30 @@ fun Modifier.petalAmbient(): Modifier {
         val top = glow(first,.04f,.15f)
         val side = glow(last,.98f,.45f)
         val bottom = glow(first,.43f,1.03f)
-        onDrawBehind { drawRect(top); drawRect(side); drawRect(bottom) }
+        onDrawBehind {
+            drawRect(top)
+            drawRect(side)
+            drawRect(bottom)
+            val width = minOf(size.width, size.height * .62f)
+            val height = minOf(size.height, width * 2.35f)
+            val bounds = androidx.compose.ui.geometry.Size(width, height)
+            fun drawFlowers() = with(flowers) {
+                draw(bounds, alpha = if (dark) .24f else .18f, colorFilter = muted)
+            }
+            if (width == size.width && height == size.height) {
+                drawFlowers()
+            } else {
+                // Anchor the floral corners on wide and tall displays
+                run {
+                    clipRect(bottom = height * .31f) {
+                        translate(left = size.width - width) { drawFlowers() }
+                    }
+                    clipRect(top = size.height - height * .69f) {
+                        translate(top = size.height - height) { drawFlowers() }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -2,11 +2,74 @@
 
 [Abrir el tablero visual](Parking-Lot.html)
 
-3 en validación · 31 archivados · Próximo ID **PQ-035**
+3 en validación · 34 archivados · Próximo ID **PQ-038**
+
+## [PQ-035 — Desbloqueo anticipado del teléfono](Parking-Lot.html#pq-035)
+
+**v3.7 · En validación · Parent → Rewards → Current privileges · Android y Supabase**
+
+Parent podrá desbloquear el privilegio del teléfono antes de completar los siete días consecutivos de buena actitud. La regla de siete días se mantiene como referencia.
+
+**Ejemplo del aviso con tres días pendientes**
+
+> **Unlock phone early?**
+>
+> 3 more days of good attitude are needed to reach 7 consecutive days. Unlock the phone now?
+>
+> Cancel · Unlock now
+
+**Criterios de aceptación**
+
+- Permitir que Parent toque Phone Locked aunque falten entre 1 y 7 días. Mostrar los días restantes que informa el servicio, con el singular o plural correcto.
+- Cancelar, cerrar el aviso o volver atrás conserva Phone Locked. Confirmar con Unlock now cambia el estado a Phone Unlocked cuando el servidor lo acepta.
+- Si ya se cumplieron los 7 días, mantener la confirmación habitual sin advertencia de desbloqueo anticipado.
+- Validar en el servidor el rol Parent y el estado vigente. Si otro teléfono cambió el estado o el contador, actualizar la vista antes de volver a confirmar.
+- Sincronizar el cambio con Teen sin modificar la racha de actitud, las monedas congeladas ni los demás privilegios.
+
+**Nota técnica** — Actualizar también la función `set_phone_access` de Supabase. Actualmente rechaza el desbloqueo si quedan días pendientes.
+
+## [PQ-036 — Distinguir los privilegios inactivos de los activos](Parking-Lot.html#pq-036)
+
+**v3.7 · En validación · Parent → Rewards → Current privileges · Diseño visual**
+
+El brillo y la saturación de las tarjetas son tan parecidos que hay que leer cada etiqueta para identificar los privilegios activos.
+
+**Criterios de aceptación**
+
+- Reducir ligeramente el brillo y la saturación del fondo, el borde y los reflejos de las tarjetas Inactive. Conservar el degradado en toda la superficie.
+- Mantener la apariencia actual de las tarjetas Active. Conservar las etiquetas Active e Inactive y el contraste del texto en todos los temas, en modo claro y oscuro.
+- Mantener las dos columnas, el tamaño y la posición de las tarjetas. Las inactivas siguen respondiendo al toque para recuperar el privilegio.
+- Comprobar una cuadrícula con ambos estados y el cambio visual al activar o desactivar un privilegio. Mantener intactos Phone Locked, los canjes y las reglas de acceso.
+
+## [PQ-037 — Detalle de deducciones por día](Parking-Lot.html#pq-037)
+
+**v3.7 · En validación · Parent · Review y Results & History**
+
+En Review se ve cuántos puntos se descontaron, pero cuesta identificar qué ocurrió y cuándo. En Results & History falta el nombre de la deducción.
+
+**Ejemplo del desglose · 9 puntos descontados**
+
+| Deducción | Puntos | Hora local |
+|---|---:|---:|
+| Dirty lunchbag | −5 | 5:42 PM |
+| Shower items forgotten | −4 | 4:35 PM |
+
+**Criterios de aceptación**
+
+- En Review, mostrar en Deductions el total de puntos descontados del día seleccionado. Al tocar la tarjeta, abrir un diálogo con el desglose.
+- Mostrar cada deducción por separado con su nombre, los puntos restados y la hora de registro en Costa Rica (por ejemplo, 4:35 PM). Usar la hora del registro original, incluso si se revisa otro día.
+- En Results & History, mostrar el mismo detalle directamente bajo Deductions, agrupado por fecha si se consulta más de un día.
+- Ordenar de más reciente a más antigua, conservar las entradas repetidas y permitir desplazarse por listas largas.
+- Identificar las deducciones revertidas con Reversed y excluirlas del total. Si no hay registros, mostrar 0 y el mensaje “No deductions for this day.” al tocar la tarjeta.
+- Verificar que el total coincida en ambas pantallas. Consultar o cerrar el detalle no modifica el puntaje, los XP ni las monedas.
+
+<details><summary>Archivo · PQ-032 a PQ-034 · v3.6</summary>
+
+Publicados en v3.6. Pruebas en teléfonos pendientes de confirmación.
 
 ## [PQ-032 — Crear un ciclo desde Parent](Parking-Lot.html#pq-032)
 
-**v3.6 · En validación · Parent · Family Info → Health & Care**
+**v3.6 · Archivado · Parent · Family Info → Health & Care**
 
 Parent puede editar ciclos compartidos, pero necesita poder registrar uno desde cero sin tener a mano el teléfono de Teen.
 
@@ -20,7 +83,7 @@ Parent puede editar ciclos compartidos, pero necesita poder registrar uno desde 
 
 ## [PQ-033 — Compactar el selector de mes](Parking-Lot.html#pq-033)
 
-**v3.6 · En validación · Parent · Health & Care · Calendario**
+**v3.6 · Archivado · Parent · Health & Care · Calendario**
 
 La tarjeta de mes y año ocupa demasiado espacio vertical y desplaza el calendario hacia abajo.
 
@@ -33,7 +96,7 @@ La tarjeta de mes y año ocupa demasiado espacio vertical y desplaza el calendar
 
 ## [PQ-034 — Habilitar capturas y grabación de pantalla](Parking-Lot.html#pq-034)
 
-**v3.6 · En validación · Parent y Teen · Configuración · Privacidad**
+**v3.6 · Archivado · Parent y Teen · Configuración · Privacidad**
 
 El bloqueo de capturas impide documentar errores o compartir una pantalla durante las pruebas.
 
@@ -43,6 +106,8 @@ El bloqueo de capturas impide documentar errores o compartir una pantalla durant
 - Comenzar con el permiso desactivado y advertir antes de activarlo que una grabación puede incluir información privada.
 - Aplicar la elección solo a esa app en ese dispositivo. Al desactivarla, volver a proteger las pantallas y diálogos de la app.
 - Mantener el desbloqueo de Cycle y respetar las restricciones del sistema. Probar capturas y grabación con datos ficticios en ambas apps.
+
+</details>
 
 <details><summary>Archivo · PQ-028 a PQ-031 · v3.5 y v3.5.1</summary>
 

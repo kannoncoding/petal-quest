@@ -53,7 +53,7 @@ internal fun ParentFigmaPreview() {
     } else if(section=="Review") {
      ParentSelectedDateCard(selectedDate,true) { selectedDate=it }
      Button(onClick={},enabled=false) { Text("Finalize this day") }
-     ParentPublicationMetrics(org.json.JSONObject().put("actual_score",68).put("protected_score",90).put("virtual_remaining",22).put("earned_xp",68).put("coins_earned",6).put("deduction_points",5))
+     ParentPublicationMetrics(org.json.JSONObject().put("actual_score",68).put("protected_score",90).put("virtual_remaining",22).put("earned_xp",68).put("coins_earned",6).put("deduction_points",5),org.json.JSONObject(),"2026-12-25")
      val reviewCopy=taskDisplayCopy(org.json.JSONObject().put("catalogue_key","duty-wd-003").put("title_snapshot","Homework / Study"))
      PetalSectionCard(title=reviewCopy.title) {
       TaskDescriptionList(reviewCopy.description)

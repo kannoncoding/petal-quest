@@ -3,6 +3,7 @@ package com.petalquest.parent
 import com.petalquest.core.ui.PetalCard
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
@@ -66,9 +70,10 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
  fun grantTitle(key:String,minutes:Int)=timedPrivilegeLabel(key,privileges.firstOrNull { it.rewardText("key")==key }?.rewardText("title") ?: key,minutes)
  val canAct=enabled && !loading && error==null && current!=null
  Text("Current privileges",style=MaterialTheme.typography.titleLarge)
- PhoneAccessCard(current?.optJSONObject("phone_access").takeIf { error == null },canAct,loading,onRetry) { lock, version ->
-  propose(if(lock) "Lock phone privilege" else "Unlock phone privilege","set_phone_access",
-   JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).put("p_active",!lock).put("p_expected_version",version))
+ PhoneAccessCard(current?.optJSONObject("phone_access").takeIf { error == null },canAct,loading,onRetry) { lock, version, days ->
+  val early=!lock && days>0
+  propose(if(early) earlyUnlockMessage(days) else if(lock) "Lock phone privilege" else "Unlock phone privilege",if(early) "unlock_phone_early" else "set_phone_access",
+   JSONObject().put("p_family_id",familyId).put("p_teen_id",teen).apply { if(early) put("p_expected_days",days) }.put("p_active",!lock).put("p_expected_version",version))
  }
  Text("Tap to recover or lose a privilege.",style=MaterialTheme.typography.bodySmall)
  if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -79,8 +84,16 @@ internal fun ParentRewardsContent(state:JSONObject?,dashboard:JSONObject,loading
    privileges.chunked(columns).forEach { row ->
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
      row.forEach { privilege ->
-      PetalCard(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=if(privilege.optBoolean("active",false)) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-       Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+      val active=privilege.optBoolean("active")
+      val scheme=MaterialTheme.colorScheme
+      val dark=scheme.background.luminance()<0.5f
+      val neutral=if(dark) Color(0xff202528) else Color(0xffd9dcdd)
+      val base=if(active) scheme.primaryContainer else lerp(scheme.surfaceVariant,neutral,0.82f)
+      val foreground=if(active) scheme.onPrimaryContainer else if(dark) Color(0xffdee3e6) else Color(0xff32383a)
+      PetalCard(Modifier.weight(1f).heightIn(min=88.dp).clickable { popup=privilege },colors=CardDefaults.cardColors(containerColor=base,contentColor=foreground)) {
+       val surface=if(active) Modifier else Modifier.fillMaxWidth().heightIn(min=88.dp).background(
+        Brush.linearGradient(listOf(lerp(base,Color.White,0.05f),base,lerp(base,Color.Black,0.09f))))
+       Column(surface.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(privilege.privilegeLabel(),style=MaterialTheme.typography.titleSmall)
         Text(if(privilege.optBoolean("active",false)) "Active" else "Inactive",style=MaterialTheme.typography.labelMedium)
        }
@@ -283,4 +296,9 @@ private fun Modifier.iceTexture(state:CoinFreeze?):Modifier {
  return background(androidx.compose.ui.graphics.Brush.linearGradient(
   0f to ice.copy(alpha=.18f),.24f to ice.copy(alpha=.06f),
   .25f to ice.copy(alpha=.15f),.66f to ice.copy(alpha=.03f),1f to ice.copy(alpha=.2f)))
+}
+
+internal fun earlyUnlockMessage(days:Int):String {
+ require(days in 1..7)
+ return "$days more ${if(days==1) "day of good attitude is" else "days of good attitude are"} needed to reach 7 consecutive days. Unlock the phone now?"
 }

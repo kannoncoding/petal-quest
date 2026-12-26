@@ -28,7 +28,7 @@ internal fun phoneState(data: JSONObject?): PhoneState? {
 
 @Composable
 fun PhoneAccessCard(access: JSONObject?, enabled: Boolean, loading: Boolean, retry: () -> Unit,
-                    change: ((Boolean, Long) -> Unit)? = null) {
+                    change: ((Boolean, Long, Int) -> Unit)? = null) {
     val state = phoneState(access)
     if (state == null) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
@@ -52,9 +52,9 @@ fun PhoneAccessCard(access: JSONObject?, enabled: Boolean, loading: Boolean, ret
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(colors))
             .clickable(enabled = enabled && !loading, onClickLabel =
-                if (change == null || !state.canChange) "View phone status"
+                if (change == null) "View phone status"
                 else if (locked) "Confirm unlocking phone privilege" else "Confirm locking phone privilege") {
-                if (change != null && state.canChange) change(!locked, version)
+                if (change != null) change(!locked, version,remaining)
                 else info = true
             }) {
         Column(Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(16.dp),
@@ -62,7 +62,7 @@ fun PhoneAccessCard(access: JSONObject?, enabled: Boolean, loading: Boolean, ret
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 if (change != null) Switch(checked = !locked, onCheckedChange = null,
-                    enabled = enabled && state.canChange && !loading,
+                    enabled = enabled && !loading,
                     colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = colors.first(),
                         uncheckedTrackColor = accent, uncheckedThumbColor = colors.first(),
                         disabledUncheckedTrackColor = accent, disabledUncheckedThumbColor = colors.first()))
